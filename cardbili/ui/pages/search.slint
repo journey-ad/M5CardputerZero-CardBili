@@ -22,16 +22,35 @@ export component SearchPage inherits Rectangle {
                 source: Icons.search;
                 colorize: Search.typing ? Theme.accent : Theme.text-secondary;
             }
-            Text {
+            Rectangle {
                 x: 20px; y: 0px; width: parent.width - 26px; height: parent.height;
-                text: Search.query == "" && !Search.typing
-                    ? I18n.tr("输入关键词 / BV 号，或按住语音说话")
-                    : Search.query + (Search.typing ? "|" : "");
-                color: Search.query == "" && !Search.typing ? Theme.text-muted : Theme.text-primary;
-                font-size: Search.query == "" && !Search.typing ? Theme.size-sm : Theme.size-md;
-                font-family: Search.query == "" && !Search.typing ? Theme.font-sm : Theme.font-md;
-                vertical-alignment: center;
-                overflow: elide;
+                clip: true;
+
+                property <length> text-shift: Search.typing
+                    ? max(0px, Search.cursor-x - (self.width - 2px))
+                    : 0px;
+
+                Text {
+                    x: -parent.text-shift; y: 0px;
+                    width: Search.typing ? max(parent.width, max(self.preferred-width, Search.cursor-x)) : parent.width;
+                    height: parent.height;
+                    text: Search.query == "" && !Search.typing
+                        ? I18n.tr("输入关键词 / BV 号，或按住语音说话")
+                        : Search.query;
+                    color: Search.query == "" && !Search.typing ? Theme.text-muted : Theme.text-primary;
+                    font-size: Search.query == "" && !Search.typing ? Theme.size-sm : Theme.size-md;
+                    font-family: Search.query == "" && !Search.typing ? Theme.font-sm : Theme.font-md;
+                    vertical-alignment: center;
+                    overflow: Search.typing ? clip : elide;
+                }
+
+                if Search.typing && Search.cursor-visible: Rectangle {
+                    x: min(max(Search.cursor-x - parent.text-shift, 0px), parent.width - 1px);
+                    y: 3px;
+                    width: 1px;
+                    height: parent.height - 6px;
+                    background: Theme.accent;
+                }
             }
         }
     }
@@ -53,6 +72,7 @@ export component SearchPage inherits Rectangle {
         x: 0px; y: Search.voice-hint != "" ? 40px : 26px;
         width: parent.width;
         height: parent.height - self.y - Layout.bottom-bar-height;
+        clip: true;
         for row[index] in Search.input-rows: Rectangle {
             x: 6px; y: index * 20px; width: parent.width - 12px; height: 19px;
             background: row.header ? #16233a : (index == Search.input-selected ? Theme.selected-bg : Theme.row-bg);

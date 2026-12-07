@@ -68,7 +68,11 @@ impl Key {
     pub fn tracks_release(self) -> bool {
         matches!(
             self,
-            Self::Dir(_) | Self::Slot(_) | Self::Space | Self::Char('w' | 'e' | 's' | 'd' | 'l')
+            Self::Dir(_)
+                | Self::Backspace
+                | Self::Slot(_)
+                | Self::Space
+                | Self::Char('w' | 'e' | 's' | 'd' | 'l')
         )
     }
 }
@@ -156,6 +160,7 @@ pub(in crate::app) struct DirectionHold {
 pub(in crate::app) struct InputState {
     pub(in crate::app) last_active: Instant,
     pub(in crate::app) direction_hold: Option<DirectionHold>,
+    pub(in crate::app) backspace_hold: Option<Instant>,
     pub(in crate::app) return_hold: Option<(u8, Instant)>,
     pub(in crate::app) back_taps: (u8, Option<Instant>),
     pub(in crate::app) back_hint: bool,
@@ -168,6 +173,7 @@ impl InputState {
         Self {
             last_active: now,
             direction_hold: None,
+            backspace_hold: None,
             return_hold: None,
             back_taps: (0, None),
             back_hint: false,

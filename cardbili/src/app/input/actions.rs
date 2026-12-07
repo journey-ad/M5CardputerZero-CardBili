@@ -65,12 +65,8 @@ impl App {
             Action::Search => {
                 if self.nav.page == Page::Home {
                     self.request_nav(NavCommand::Search);
-                    None
-                } else if self.nav.page == Page::Search {
-                    Some(Key::Enter)
-                } else {
-                    None
                 }
+                None
             }
             Action::Voice => None,
             Action::Clear => {

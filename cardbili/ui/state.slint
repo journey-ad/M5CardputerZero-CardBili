@@ -34,9 +34,10 @@ export global Nav {
     in-out property <bool> mine-detail: false;
 }
 
-// 底部实体按键栏标签
+// 底部实体按键栏标签与整栏提示
 export global Menu {
     in-out property <[string]> labels: [];
+    in-out property <string> hint: "";
 }
 
 // 通用状态文本：首页状态栏、空状态、播放占位与顶部浮动提示共用
@@ -336,6 +337,8 @@ export global Search {
     in-out property <bool> typing: false;
     in-out property <bool> voice-recording: false;
     in-out property <string> query: "";
+    in-out property <length> cursor-x: 0px;
+    in-out property <bool> cursor-visible: false;
     in-out property <string> voice-hint: "";
     in-out property <[SearchSuggestRow]> input-rows: [];
     in-out property <int> input-selected: 0;

@@ -33,6 +33,8 @@ impl App {
             InputEvent::TextPress { key, ch } => {
                 if self.is_search_typing() {
                     self.input.last_active = Instant::now();
+                    self.input.direction_hold = None;
+                    self.input.backspace_hold = None;
                     self.search_text_input(ch);
                 } else if let Some(key) = key {
                     self.handle_press(key);
@@ -69,6 +71,10 @@ impl App {
         let Some(key) = self.resolve_key(raw_key, true) else {
             return;
         };
+        if key == Key::Backspace {
+            self.input.backspace_hold = None;
+            return;
+        }
         if self.active_overlay() == Some(ActiveOverlay::VoiceInput) {
             if matches!(key, Key::Slot(2) | Key::Space) {
                 self.finish_recognition();
@@ -79,12 +85,22 @@ impl App {
             && self.nav.page == Page::Search
             && self.search_voice_recording()
         {
-            if matches!(key, Key::Slot(1) | Key::Space) {
+            if matches!(key, Key::Slot(2) | Key::Space) {
                 self.finish_search_voice();
             }
             return;
         }
         if self.is_search_typing() {
+            if let Key::Dir(dir) = key {
+                if self
+                    .input
+                    .direction_hold
+                    .as_ref()
+                    .is_some_and(|hold| hold.dir == dir)
+                {
+                    self.input.direction_hold = None;
+                }
+            }
             return;
         }
         if key == Key::Slot(3) && self.input.danmaku_hold.is_some() {
@@ -177,6 +193,7 @@ impl App {
         }
         if self.nav.page != Page::Home {
             self.input.direction_hold = None;
+            self.input.backspace_hold = None;
             self.request_nav(NavCommand::ReturnHome);
             return;
         }
@@ -259,6 +276,7 @@ impl App {
 
         if let Key::Dir(dir) = key {
             let now = Instant::now();
+            self.input.backspace_hold = None;
             self.input.direction_hold = Some(DirectionHold {
                 dir,
                 repeat_at: now + Duration::from_millis(350),
@@ -270,8 +288,13 @@ impl App {
             {
                 self.dispatch_key(key, false);
             }
+        } else if key == Key::Backspace && self.is_search_typing() {
+            self.input.direction_hold = None;
+            self.input.backspace_hold = Some(Instant::now() + Duration::from_millis(350));
+            self.dispatch_key(Key::Backspace, false);
         } else {
             self.input.direction_hold = None;
+            self.input.backspace_hold = None;
             self.dispatch_key(key, false);
         }
     }
@@ -309,6 +332,15 @@ impl App {
             }
             self.input.last_active = now;
             self.dispatch_key(Key::Dir(dir), true);
+        }
+        if let Some(repeat_at) = self.input.backspace_hold {
+            if !self.is_search_typing() {
+                self.input.backspace_hold = None;
+            } else if now >= repeat_at {
+                self.input.backspace_hold = Some(now + Duration::from_millis(75));
+                self.input.last_active = now;
+                self.dispatch_key(Key::Backspace, true);
+            }
         }
     }
 

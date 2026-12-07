@@ -190,6 +190,7 @@ pub(super) struct StatusState {
     pub(super) cache_request: u64,
     pub(super) cache_checked: Option<Instant>,
     pub(super) menu_view: Option<[Option<menu::Action>; 5]>,
+    pub(super) menu_hint: Option<String>,
     pub(super) preferences_view: Option<(Settings, VideoLayout, crate::i18n::Language)>,
 }
 
@@ -365,6 +366,7 @@ impl App {
                 cache_request: 0,
                 cache_checked: None,
                 menu_view: None,
+                menu_hint: None,
                 preferences_view: None,
             },
             marquee_time: 0.0,

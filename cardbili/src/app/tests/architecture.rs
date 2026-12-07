@@ -18,6 +18,7 @@ fn evdev_and_key_helpers_normalize_direction_aliases_and_slots() {
         assert_eq!(evdev::code_key(code), Some(Key::Slot(slot)));
     }
     assert!(Key::Dir(Dir::Left).tracks_release());
+    assert!(Key::Backspace.tracks_release());
     assert!(Key::Slot(3).tracks_release());
     assert!(Key::Char('w').tracks_release());
     assert!(Key::Char('s').tracks_release());

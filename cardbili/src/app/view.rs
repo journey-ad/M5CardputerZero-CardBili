@@ -73,6 +73,18 @@ impl App {
             self.status.menu_view = Some(actions);
         }
 
+        let menu_hint = if self.is_search_typing() {
+            crate::i18n::tr("ESC退出编辑").to_string()
+        } else {
+            String::new()
+        };
+        if self.status.menu_hint.as_deref() != Some(menu_hint.as_str()) {
+            self.ui
+                .global::<crate::Menu>()
+                .set_hint(menu_hint.as_str().into());
+            self.status.menu_hint = Some(menu_hint);
+        }
+
         nav.set_page(self.nav.page);
         nav.set_tab(self.nav.tab);
         nav.set_sel(self.nav.sel);

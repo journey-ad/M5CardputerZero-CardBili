@@ -1408,3 +1408,6 @@ msgstr "{} fans · {} videos"
 
 msgid "S  搜索"
 msgstr "S  Search"
+
+msgid "ESC退出编辑"
+msgstr "ESC to exit"

@@ -277,21 +277,27 @@ fn search_page_menus_follow_phase_focus_and_tab() {
     let mut h = Harness::new();
     h.app.nav.page = Page::Search;
     h.sync();
-    assert_eq!(h.labels(), ["", "语音", "搜索", "", "返回"]);
+    assert_eq!(h.labels(), ["", "", "语音", "", "返回"]);
+    assert_eq!(h.app.ui.global::<crate::Menu>().get_hint(), "");
+    assert!(h.app.emulate_bottom_bar());
 
     h.app.search.history = vec!["历史词".into()];
     h.sync();
     h.sync();
-    assert_eq!(h.labels(), ["", "语音", "搜索", "删除", "返回"]);
+    assert_eq!(h.labels(), ["", "", "语音", "删除", "返回"]);
 
     h.key("UP");
     h.sync();
-    assert_eq!(h.labels(), ["清空", "语音", "搜索", "", "返回"]);
+    assert_eq!(h.labels(), ["", "", "", "", ""]);
+    assert_eq!(h.app.ui.global::<crate::Menu>().get_hint(), "ESC退出编辑");
+    assert!(!h.app.emulate_bottom_bar());
 
     h.app.search.phase = search::SearchPhase::Results;
     h.app.search.focus = search::InputFocus::Browse;
     h.app.search.tab = model::SearchTab::Video;
     h.sync();
+    assert_eq!(h.app.ui.global::<crate::Menu>().get_hint(), "");
+    assert!(h.app.emulate_bottom_bar());
     assert_eq!(h.labels(), ["排序", "", "播放", "详情", "返回"]);
 
     h.app.search.tab = model::SearchTab::User;

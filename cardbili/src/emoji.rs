@@ -151,6 +151,10 @@ pub(crate) fn tokens(mut text: &str) -> impl Iterator<Item = Token> + '_ {
     })
 }
 
+pub(crate) fn prepare_text(text: &str) -> String {
+    prepare(text).0
+}
+
 fn prepare(text: &str) -> (String, Vec<(usize, i32, i32)>) {
     let mut prepared = String::with_capacity(text.len());
     let mut emoji = Vec::new();

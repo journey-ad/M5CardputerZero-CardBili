@@ -180,6 +180,7 @@ impl App {
             && self.overlays.settings_choice.is_none()
             && self.overlays.confirm.is_none()
             && !self.overlays.super_chat.open
+            && !self.is_search_typing()
             && (self.nav.page != Page::Player || self.overlays.sections.open)
     }
 

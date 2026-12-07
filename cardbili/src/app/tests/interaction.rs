@@ -964,8 +964,8 @@ fn search_voice_and_results_tabs_sorting_stale_guard_and_back_stack() {
     h.key("7");
     assert!(h.app.search.history.is_empty());
 
-    // 未登录按住槽位 1 语音录音，松开后自动去标点并触发搜索
-    h.key("5");
+    // 未登录按住槽位 2（6 号键）语音录音，松开后自动去标点并触发搜索
+    h.key("6");
     assert_eq!(h.app.search.voice_phase, search::SearchVoicePhase::Recording);
     let req = h.app.search.voice_request;
     h.app.handle_message(Msg::Voice(req, Event::Started));
@@ -975,7 +975,7 @@ fn search_voice_and_results_tabs_sorting_stale_guard_and_back_stack() {
             text: "Cardputer。".into(),
         },
     ));
-    h.key("5_UP");
+    h.key("6_UP");
     assert_eq!(h.app.search.voice_phase, search::SearchVoicePhase::Finishing);
     h.app.handle_message(Msg::Voice(
         req,
@@ -1053,6 +1053,65 @@ fn search_voice_and_results_tabs_sorting_stale_guard_and_back_stack() {
     assert_eq!(h.app.search.tab, model::SearchTab::User);
     assert_eq!(h.app.search.submitted, "Cardputer");
     assert_eq!(h.app.search.users.items.len(), 1);
+
+    // 结果页按返回回到初次打开搜索页的状态，再次按返回才退出到首页
+    h.key("ESC");
+    h.app.navigate();
+    h.sync();
+    assert_eq!(h.app.nav.page, Page::Search);
+    assert_eq!(h.app.search.phase, search::SearchPhase::Input);
+    assert_eq!(h.app.search.focus, search::InputFocus::Browse);
+    assert!(h.app.search.query.is_empty());
+    assert!(h.app.search.submitted.is_empty());
+    assert!(h.app.search.videos.items.is_empty());
+    assert!(h.app.search.users.items.is_empty());
+    assert!(h.app.search.live.items.is_empty());
+
+    h.key("ESC");
+    assert!(matches!(h.app.nav.pending, Some(NavCommand::Back)));
+    h.app.navigate();
+    assert_eq!(h.app.nav.page, Page::Home);
+}
+
+#[test]
+fn search_input_list_fills_available_height() {
+    let mut h = Harness::new();
+    h.app.request_nav(NavCommand::Search);
+    h.app.navigate();
+    h.app.search.history.clear();
+    h.app.search.input_sel = 0;
+    h.app.search.input_first = 0;
+    h.app.search.hotwords = (1..=8).map(|i| format!("热词{i}")).collect();
+    h.app.search.hotwords_loaded = true;
+    h.sync();
+
+    let rows = h.app.ui.global::<crate::Search>().get_input_rows();
+    assert_eq!(rows.row_count(), 6);
+    assert!(rows.row_data(0).unwrap().header);
+    assert_eq!(rows.row_data(5).unwrap().text, "热词5");
+
+    for _ in 0..7 {
+        h.key("DOWN");
+    }
+    h.sync();
+    let g_search = h.app.ui.global::<crate::Search>();
+    let rows = g_search.get_input_rows();
+    assert_eq!(rows.row_count(), 6);
+    assert_eq!(g_search.get_input_selected(), 5);
+    assert_eq!(rows.row_data(5).unwrap().text, "热词8");
+
+    // 语音提示条占用顶部高度时，列表自动收缩为 5 行且保持选中项可见
+    h.app.search.voice_hint = "语音识别中…".into();
+    h.sync();
+    let g_search = h.app.ui.global::<crate::Search>();
+    let rows = g_search.get_input_rows();
+    assert_eq!(rows.row_count(), 5);
+    assert_eq!(g_search.get_input_selected(), 4);
+    assert_eq!(rows.row_data(4).unwrap().text, "热词8");
+
+    h.app.search.voice_hint.clear();
+    h.sync();
+    assert_eq!(h.app.ui.global::<crate::Search>().get_input_rows().row_count(), 6);
 }
 
 #[test]
@@ -1138,4 +1197,191 @@ fn search_up_key_enters_typing_at_top_across_input_and_results() {
     h.key("UP");
     assert_eq!(h.app.search.phase, search::SearchPhase::Input);
     assert_eq!(h.app.search.focus, search::InputFocus::Typing);
+}
+
+#[test]
+fn search_typing_cursor_moves_inserts_backspaces_and_releases_hold() {
+    use super::input::evdev;
+
+    // 硬件 FN+Z / FN+C 上报 Linux KEY_LEFT(105) / KEY_RIGHT(106)，无文本字符映射
+    assert_eq!(evdev::code_key(105), Some(Key::Dir(Dir::Left)));
+    assert_eq!(evdev::code_text(105, false), None);
+    assert_eq!(evdev::code_key(106), Some(Key::Dir(Dir::Right)));
+    assert_eq!(evdev::code_text(106, false), None);
+
+    let mut h = Harness::new();
+    h.app.request_nav(NavCommand::Search);
+    h.app.navigate();
+    h.key("UP");
+    h.sync();
+    assert_eq!(h.app.search.focus, search::InputFocus::Typing);
+    assert!(h.app.ui.global::<crate::Search>().get_cursor_visible());
+    assert_eq!(h.app.ui.global::<crate::Search>().get_cursor_x(), 0.0);
+
+    // 字母 z / c 作为文本录入而不触发光标移动
+    for ch in ['a', 'b', 'z', 'c'] {
+        h.key(&format!("CHAR:{ch}"));
+    }
+    h.sync();
+    assert_eq!(h.app.search.query, "abzc");
+    assert_eq!(h.app.search.cursor, 4);
+    let end_x = h.app.ui.global::<crate::Search>().get_cursor_x();
+    assert!(end_x > 0.0);
+
+    // 超过半周期后光标隐藏，移动或输入立即恢复显示
+    h.app.search.cursor_blink_at = Some(Instant::now() - Duration::from_millis(600));
+    h.sync();
+    assert!(!h.app.ui.global::<crate::Search>().get_cursor_visible());
+
+    // 左移两次并松开后清理 direction_hold，光标位于 "ab|zc"
+    h.key("LEFT");
+    h.key("LEFT_UP");
+    assert!(h.app.input.direction_hold.is_none());
+    h.key("LEFT");
+    h.key("LEFT_UP");
+    h.sync();
+    assert_eq!(h.app.search.cursor, 2);
+    let mid_x = h.app.ui.global::<crate::Search>().get_cursor_x();
+    assert!(mid_x > 0.0 && mid_x < end_x);
+    assert!(h.app.ui.global::<crate::Search>().get_cursor_visible());
+
+    // 光标中间插入中文并退格删除，字符边界与像素坐标保持一致
+    h.key("CHAR:中");
+    h.sync();
+    assert_eq!(h.app.search.query, "ab中zc");
+    assert_eq!(h.app.search.cursor, 3);
+    let with_zh_x = h.app.ui.global::<crate::Search>().get_cursor_x();
+    assert!(with_zh_x > mid_x);
+
+    h.key("BACKSPACE");
+    h.sync();
+    assert_eq!(h.app.search.query, "abzc");
+    assert_eq!(h.app.search.cursor, 2);
+    assert_eq!(h.app.ui.global::<crate::Search>().get_cursor_x(), mid_x);
+
+    // 边界夹紧：在位置 0 继续左移或退格不越界，右移至末尾后不越界
+    for _ in 0..4 {
+        h.key("LEFT");
+        h.key("LEFT_UP");
+    }
+    assert_eq!(h.app.search.cursor, 0);
+    h.key("BACKSPACE");
+    h.sync();
+    assert_eq!(h.app.search.query, "abzc");
+    assert_eq!(h.app.ui.global::<crate::Search>().get_cursor_x(), 0.0);
+
+    for _ in 0..6 {
+        h.key("RIGHT");
+        h.key("RIGHT_UP");
+    }
+    h.sync();
+    assert!(h.app.input.direction_hold.is_none());
+    assert_eq!(h.app.search.cursor, 4);
+    assert_eq!(h.app.ui.global::<crate::Search>().get_cursor_x(), end_x);
+
+    // 末尾空格和连续空格均计入光标偏移，光标在空格左右两侧坐标严格区分
+    h.app.search.query = "ab".into();
+    h.app.search.cursor = 2;
+    h.app.search.ui_dirty = true;
+    h.sync();
+    let before_space_x = h.app.ui.global::<crate::Search>().get_cursor_x();
+    h.key("CHAR: ");
+    h.sync();
+    let one_space_x = h.app.ui.global::<crate::Search>().get_cursor_x();
+    assert!(one_space_x > before_space_x);
+    h.key("CHAR: ");
+    h.sync();
+    let two_space_x = h.app.ui.global::<crate::Search>().get_cursor_x();
+    assert_eq!(two_space_x - one_space_x, one_space_x - before_space_x);
+    h.key("CHAR:c");
+    h.sync();
+    let after_c_x = h.app.ui.global::<crate::Search>().get_cursor_x();
+    assert!(after_c_x > two_space_x);
+    h.key("LEFT");
+    h.key("LEFT_UP");
+    h.sync();
+    assert_eq!(h.app.ui.global::<crate::Search>().get_cursor_x(), two_space_x);
+    h.key("LEFT");
+    h.key("LEFT_UP");
+    h.sync();
+    assert_eq!(h.app.ui.global::<crate::Search>().get_cursor_x(), one_space_x);
+
+    // 退出编辑态后光标隐藏且偏移归零
+    h.key("ESC");
+    h.sync();
+    assert!(!h.app.ui.global::<crate::Search>().get_cursor_visible());
+    assert_eq!(h.app.ui.global::<crate::Search>().get_cursor_x(), 0.0);
+
+    // 结果页按 s 重新编辑中文关键词时，光标定位在末尾并可左移插入编辑
+    h.app.search.query = "测试关键词".into();
+    h.app.search.submitted = "测试关键词".into();
+    h.app.search.phase = search::SearchPhase::Results;
+    h.app.search.focus = search::InputFocus::Browse;
+    h.key("s");
+    h.sync();
+    assert_eq!(h.app.search.focus, search::InputFocus::Typing);
+    assert_eq!(h.app.search.cursor, 5);
+    let zh_end_x = h.app.ui.global::<crate::Search>().get_cursor_x();
+    assert!(zh_end_x > 0.0);
+    assert!(h.app.ui.global::<crate::Search>().get_cursor_visible());
+    h.key("LEFT");
+    h.key("LEFT_UP");
+    h.key("LEFT");
+    h.key("LEFT_UP");
+    h.sync();
+    let before_insert_x = h.app.ui.global::<crate::Search>().get_cursor_x();
+    assert!(before_insert_x > 0.0 && before_insert_x < zh_end_x);
+    h.key("CHAR:1");
+    h.sync();
+    assert_eq!(h.app.search.query, "测试关1键词");
+    assert_eq!(h.app.search.cursor, 4);
+    assert!(h.app.ui.global::<crate::Search>().get_cursor_x() > before_insert_x);
+}
+
+#[test]
+fn search_typing_backspace_hold_repeats_and_stops_on_release() {
+    let mut h = Harness::new();
+    h.app.request_nav(NavCommand::Search);
+    h.app.navigate();
+    h.key("UP");
+    assert!(h.app.is_search_typing());
+
+    for ch in "abcde".chars() {
+        h.key(&format!("CHAR:{ch}"));
+    }
+    h.key("LEFT");
+    h.key("LEFT_UP");
+    assert_eq!(h.app.search.query, "abcde");
+    assert_eq!(h.app.search.cursor, 4);
+
+    // 按下退格键立即删除光标前 1 个字符，并启动长按连发计时
+    h.key("BACKSPACE");
+    assert_eq!(h.app.search.query, "abce");
+    assert_eq!(h.app.search.cursor, 3);
+    assert!(h.app.input.backspace_hold.is_some());
+
+    // 到达连发时刻连续删去 'c'、'b'，保留右侧 'e'
+    h.app.input.backspace_hold = Some(Instant::now() - Duration::from_millis(1));
+    h.app.tick_input();
+    assert_eq!(h.app.search.query, "abe");
+    assert_eq!(h.app.search.cursor, 2);
+
+    h.app.input.backspace_hold = Some(Instant::now() - Duration::from_millis(1));
+    h.app.tick_input();
+    assert_eq!(h.app.search.query, "ae");
+    assert_eq!(h.app.search.cursor, 1);
+
+    // 松开退格键后停止连发
+    h.key("BACKSPACE_UP");
+    assert!(h.app.input.backspace_hold.is_none());
+    h.app.tick_input();
+    assert_eq!(h.app.search.query, "ae");
+    assert_eq!(h.app.search.cursor, 1);
+
+    // 退出编辑态到浏览态按退格仅触发返回，不启用长按退格
+    h.key("ESC");
+    assert!(!h.app.is_search_typing());
+    h.key("BACKSPACE");
+    assert!(h.app.input.backspace_hold.is_none());
+    assert!(matches!(h.app.nav.pending, Some(NavCommand::Back)));
 }

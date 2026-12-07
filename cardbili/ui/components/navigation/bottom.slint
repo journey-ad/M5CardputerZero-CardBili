@@ -7,10 +7,20 @@ export component BottomBar inherits Rectangle {
     background: Theme.surface;
 
     property <[length]> centers: [49px, 106px, 162px, 217px, 275px];
-    for label[index] in Menu.labels: Text {
-        x: root.centers[index] - root.x - 27px; y: 0px;
-        width: 54px; height: 20px; text: label;
-        color: label == I18n.tr("返回") ? Theme.gold : (label == I18n.tr("说明") ? Theme.purple : Theme.accent);
-        font-size: Theme.size-md; horizontal-alignment: center; vertical-alignment: center;
+    if Menu.hint != "": Text {
+        x: 6px; y: 0px; width: root.width - 12px; height: 20px;
+        text: Menu.hint;
+        color: Theme.text-secondary;
+        font-size: Theme.size-md;
+        horizontal-alignment: right; vertical-alignment: center;
+    }
+    if Menu.hint == "": Rectangle {
+        x: 0px; y: 0px; width: root.width; height: 20px;
+        for label[index] in Menu.labels: Text {
+            x: root.centers[index] - root.x - 27px; y: 0px;
+            width: 54px; height: 20px; text: label;
+            color: label == I18n.tr("返回") ? Theme.gold : (label == I18n.tr("说明") ? Theme.purple : Theme.accent);
+            font-size: Theme.size-md; horizontal-alignment: center; vertical-alignment: center;
+        }
     }
 }
