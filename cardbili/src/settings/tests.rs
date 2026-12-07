@@ -89,3 +89,23 @@ fn scale_algorithms_preserve_persisted_indices_and_ffmpeg_flags() {
     assert_eq!(ScaleAlgorithm::from_index(-1), ScaleAlgorithm::Neighbor);
     assert_eq!(ScaleAlgorithm::from_index(99), ScaleAlgorithm::Spline);
 }
+
+#[test]
+fn translate_provider_serializes_as_compatible_integer_index() {
+    use crate::api::translate::Provider;
+    assert_eq!(serde_json::to_value(Provider::Google).unwrap(), json!(0));
+    assert_eq!(serde_json::to_value(Provider::Bing).unwrap(), json!(1));
+    assert_eq!(
+        serde_json::from_value::<Provider>(json!(0)).unwrap(),
+        Provider::Google
+    );
+    assert_eq!(
+        serde_json::from_value::<Provider>(json!(1)).unwrap(),
+        Provider::Bing
+    );
+    assert_eq!(
+        serde_json::from_value::<Provider>(json!(99)).unwrap(),
+        Provider::Bing
+    );
+    assert!(serde_json::from_value::<Provider>(json!("google")).is_err());
+}

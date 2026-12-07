@@ -42,3 +42,10 @@ fn prepared_text_keeps_utf8_byte_offsets_for_emoji_placeholders() {
     assert_eq!((glyphs[0].0, glyphs[1].0), (3, 9));
     assert!(glyphs.iter().all(|entry| entry.2 == 12));
 }
+
+#[test]
+fn estimated_width_counts_emoji_sequences_as_one_glyph() {
+    assert_eq!(estimate_width("", 12.0), 0.0);
+    assert!((estimate_width("Ab中", 12.0) - 25.2).abs() < 1e-9);
+    assert_eq!(estimate_width("😀", 12.0), 14.0);
+}

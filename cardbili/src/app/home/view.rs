@@ -1,100 +1,98 @@
 use super::super::*;
 use slint::ComponentHandle as _;
-use slint::Model;
 
 impl App {
     pub(in crate::app) fn sync_home(&mut self) {
-        let settings_page = self.ui.global::<crate::SettingsPage>();
-        let list_model = self.ui.global::<crate::ListModel>();
-        let g_collection = self.ui.global::<crate::Collection>();
-        if self.page != Page::Home && self.page != Page::Collection {
+        if self.nav.page != Page::Home && self.nav.page != Page::Collection {
             return;
         }
-        if self.page == Page::Collection {
+        if self.nav.page == Page::Collection {
             self.sync_collection_header();
         }
 
         // 选中项保持在当前页面范围内
-        if self.page == Page::Home {
-            let len = if self.tab == HomeTab::Settings {
-                settings_page.get_groups().iter()
-                    .map(|group| group.rows.row_count())
-                    .sum::<usize>() as i32
-            } else if self.tab == HomeTab::Mine && self.mine_detail < 0 {
-                self.ui
-                    .global::<crate::MinePage>()
-                    .get_entries()
-                    .row_count() as i32
+        if self.nav.page == Page::Home {
+            let len = if self.nav.tab == HomeTab::Settings {
+                self.settings_item_count()
+            } else if self.nav.tab == HomeTab::Mine && self.nav.mine_feed.is_none() {
+                self.mine_menu_count()
+            } else if let Some(source) = list_source(self.nav.tab, self.nav.mine_feed) {
+                self.home.feeds[source].items.len() as i32
             } else {
-                self.lists[list_source(self.tab, self.mine_detail).unwrap()].len() as i32
+                0
             };
-            self.sel = self.sel.clamp(0, (len - 1).max(0));
-            if self.tab == HomeTab::Settings {
+            self.nav.sel = self.nav.sel.clamp(0, (len - 1).max(0));
+            if self.nav.tab == HomeTab::Settings {
                 self.sync_settings_scroll();
             }
 
             // 视频列表接近底部时自动加载下一页
-            if self.tab.is_video()
-                && self.loaded[self.tab.index()]
-                && !self.loading_more[self.tab.index()]
-                && self.has_more[self.tab.index()]
-                && !self.lists[self.tab.index()].is_empty()
-                && self.sel as usize + video_columns(self.view) * 2
-                    >= self.lists[self.tab.index()].len()
-            {
-                self.loading_more[self.tab.index()] = true;
-                if self.tab == HomeTab::Dynamic {
-                    tasks::load_dynamic(
-                        self.dynamic_request,
-                        self.dynamic_offset.clone(),
-                        self.cookies.clone(),
-                        self.tx.clone(),
-                        false,
-                    );
-                } else if self.tab == HomeTab::Live {
-                    tasks::load_live_list(
-                        self.live_list.request,
-                        self.live_list.filter.clone(),
-                        (self.pages[self.tab.index()] + 1) as u32,
-                        self.cookies.clone(),
-                        self.tx.clone(),
-                        false,
-                    );
-                } else {
-                    tasks::load_more(
-                        self.tab.index(),
-                        (self.pages[self.tab.index()] + 1) as u32,
-                        self.cookies.clone(),
+            if let Some(source) = self.nav.tab.feed_source() {
+                let slot = &mut self.home.feeds[source];
+                if slot.loaded
+                    && !slot.loading_more
+                    && slot.has_more
+                    && !slot.items.is_empty()
+                    && self.nav.sel as usize + video_columns(self.nav.view) * 2 >= slot.items.len()
+                {
+                    slot.loading_more = true;
+                    let request = slot.request;
+                    let next_page = (slot.page + 1) as u32;
+                    let cookies = self.account.cookies.clone();
+                    let tx = self.tx.clone();
+                    match source {
+                        FeedSource::Dynamic => tasks::load_dynamic(
+                            request,
+                            self.home.dynamic_offset.clone(),
+                            cookies,
+                            tx,
+                            false,
+                        ),
+                        FeedSource::Live => tasks::load_live_list(
+                            request,
+                            self.home.live.filter.clone(),
+                            next_page,
+                            cookies,
+                            tx,
+                            false,
+                        ),
+                        _ => tasks::load_more(source, request, next_page, cookies, tx),
+                    }
+                }
+            }
+
+            if self.nav.tab == HomeTab::Mine && self.nav.mine_feed == Some(FeedSource::History) {
+                let slot = &mut self.home.feeds[FeedSource::History];
+                if slot.has_more
+                    && slot.loaded
+                    && !slot.loading_more
+                    && self.nav.sel as usize + video_columns(self.nav.view) * 2 >= slot.items.len()
+                {
+                    slot.loading_more = true;
+                    tasks::load_history(
+                        Some(self.home.history_cursor.clone()),
+                        self.account.cookies.clone(),
+                        slot.request,
+                        true,
                         self.tx.clone(),
                     );
                 }
             }
-            if self.tab == HomeTab::Mine
-                && self.mine_detail == 3
-                && self.has_more[3]
-                && self.loaded[3]
-                && !self.loading_more[3]
-                && self.sel as usize + video_columns(self.view) * 2 >= self.lists[3].len()
+
+            if self.nav.tab == HomeTab::Mine
+                && self.nav.mine_feed.is_none()
+                && (self.home.dirty || self.home.synced_view.is_some())
             {
-                self.loading_more[3] = true;
-                tasks::load_history(
-                    Some(self.history_cursor.clone()),
-                    self.cookies.clone(),
-                    self.history_request,
-                    true,
-                    self.tx.clone(),
-                );
-            }
-            if self.tab == HomeTab::Mine
-                && self.mine_detail < 0
-                && (self.home_dirty || self.home_view.is_some())
-            {
-                self.home_dirty = false;
-                self.home_view = None;
-                list_model.set_history_count(if self.loaded[3] {
+                self.home.dirty = false;
+                self.home.synced_view = None;
+                let history = &self.home.feeds[FeedSource::History];
+                self.ui.global::<crate::ListModel>().set_history_count(if history.loaded {
                     crate::i18n::trf(
                         "{}{} 条",
-                        &[&self.lists[3].len(), &if self.has_more[3] { "+" } else { "" }],
+                        &[
+                            &history.items.len(),
+                            &if history.has_more { "+" } else { "" },
+                        ],
                     )
                     .into()
                 } else {
@@ -103,20 +101,23 @@ impl App {
             }
         }
 
-        let collection = self.page == Page::Collection;
-        let source = if collection {
-            super::COLLECTION_SOURCE
-        } else if let Some(source) = list_source(self.tab, self.mine_detail) {
-            source
+        let collection = self.nav.page == Page::Collection;
+        let cover_source = if collection {
+            CoverSource::Collection
+        } else if let Some(source) = list_source(self.nav.tab, self.nav.mine_feed) {
+            CoverSource::Feed(source)
         } else {
             return;
         };
+
+        let list_model = self.ui.global::<crate::ListModel>();
+        let g_collection = self.ui.global::<crate::Collection>();
         let geometry = self.ui.global::<crate::Layout>();
         let content_width = geometry.get_video_width() as f64;
         let content_height = geometry.get_video_height() as f64;
         let row_height: f64 = 30.0;
-        let history = !collection && self.tab == HomeTab::Mine && self.mine_detail == 3;
-        let layout = self.view;
+        let history = cover_source == CoverSource::Feed(FeedSource::History);
+        let layout = self.nav.view;
         let columns = video_columns(layout);
         let mut cell_height: f64 = if layout == VideoLayout::TwoColumns {
             113.0
@@ -124,23 +125,23 @@ impl App {
             84.0
         };
         let context = (
-            source as i32,
+            cover_source,
             layout,
-            self.page,
+            self.nav.page,
             self.settings.menu_position,
         );
-        if self.scroll_context != Some(context) {
-            if !self.go_back {
-                self.list_scroll = 0.0;
-                self.grid_scroll = 0.0;
-            }
-            self.row_tops.clear();
-            self.scroll_context = Some(context);
+        if self.home.scroll_context != Some(context) {
+            self.home.list_scroll = 0.0;
+            self.home.grid_scroll = 0.0;
+            self.home.row_tops.clear();
+            self.home.scroll_context = Some(context);
         }
-        let (items, covers) = if collection {
-            (&self.collection.items, &self.collection.covers)
-        } else {
-            (&self.lists[source], &self.covers[source])
+        let (items, covers) = match cover_source {
+            CoverSource::Collection => (&self.collection.items, &self.collection.covers),
+            CoverSource::Feed(source) => (
+                &self.home.feeds[source].items,
+                &self.home.feeds[source].covers,
+            ),
         };
         // 稍后再看条目带添加日期，单列一行展示，行高相应加高
         let row_height = if items.iter().any(|item| item.date.is_some()) {
@@ -149,7 +150,7 @@ impl App {
             row_height
         };
         list_model.set_row_height(row_height as f32);
-        let live = !collection && self.tab == HomeTab::Live;
+        let live = cover_source == CoverSource::Feed(FeedSource::Live);
         let has_stats = !live
             && items.iter().any(|item| {
                 item.views.as_deref().is_some_and(|v| !v.is_empty())
@@ -158,12 +159,12 @@ impl App {
         if !has_stats {
             cell_height -= 12.0;
         }
-        self.sel = self.sel.clamp(0, (items.len() as i32 - 1).max(0));
-        let selected = self.sel as usize;
+        self.nav.sel = self.nav.sel.clamp(0, (items.len() as i32 - 1).max(0));
+        let selected = self.nav.sel as usize;
         let dirty = if collection {
-            self.collection_dirty
+            self.collection.dirty
         } else {
-            self.home_dirty
+            self.home.dirty
         };
         let header_height = if live {
             22.0
@@ -174,7 +175,7 @@ impl App {
         };
         list_model.set_header_height(header_height as f32);
         let live_layout = live.then(|| {
-            self.live_list.layout(
+            self.home.live.layout(
                 items.len(),
                 columns,
                 (if layout == VideoLayout::List {
@@ -186,8 +187,8 @@ impl App {
             )
         });
         let (start, end, visible_count) = if layout == VideoLayout::List {
-            let tops: Vec<f64> = if !dirty && self.row_tops.len() == items.len() {
-                self.row_tops.iter().map(|v| *v as f64).collect()
+            let tops: Vec<f64> = if !dirty && self.home.row_tops.len() == items.len() {
+                self.home.row_tops.iter().map(|v| *v as f64).collect()
             } else if history {
                 build_history_rows(items, row_height as f32)
                     .tops
@@ -209,10 +210,15 @@ impl App {
                 .map(|top| top + row_height)
                 .unwrap_or(0.0);
             let total = tops.last().map(|v| v + row_height).unwrap_or(0.0);
-            self.list_scroll =
-                scroll_to_visible(self.list_scroll, sel_top, sel_bottom, content_height, total);
+            self.home.list_scroll = scroll_to_visible(
+                self.home.list_scroll,
+                sel_top,
+                sel_bottom,
+                content_height,
+                total,
+            );
             list_model.set_content_height(total as f32);
-            list_model.set_scroll_y(self.list_scroll as f32);
+            list_model.set_scroll_y(self.home.list_scroll as f32);
             let rows = ((content_height / row_height).ceil() as usize + 1).min(items.len().max(1));
             (0, items.len(), rows)
         } else {
@@ -228,25 +234,25 @@ impl App {
                 let total = items.len().div_ceil(columns) as f64 * cell_height;
                 (selected_y, selected_y, total)
             };
-            self.grid_scroll = scroll_to_visible(
-                self.grid_scroll,
+            self.home.grid_scroll = scroll_to_visible(
+                self.home.grid_scroll,
                 selected_top,
                 selected_y + cell_height,
                 content_height,
                 total,
             );
             let start = live_layout.as_ref().map_or_else(
-                || (self.grid_scroll / cell_height) as usize * columns,
+                || (self.home.grid_scroll / cell_height) as usize * columns,
                 |live| {
                     live.tops
                         .iter()
-                        .position(|top| *top as f64 + cell_height > self.grid_scroll)
+                        .position(|top| *top as f64 + cell_height > self.home.grid_scroll)
                         .unwrap_or(items.len())
                 },
             );
             let rows = (content_height / cell_height).ceil() as usize;
             let end = (start + (rows + 1) * columns).min(items.len());
-            list_model.set_grid_offset(self.grid_scroll as f32);
+            list_model.set_grid_offset(self.home.grid_scroll as f32);
             (start, end, rows * columns)
         };
 
@@ -261,8 +267,8 @@ impl App {
                 tasks::load_collection(
                     self.collection.source.clone(),
                     self.collection.page + 1,
-                    self.cookies.clone(),
-                    self.collection_request,
+                    self.account.cookies.clone(),
+                    self.collection.request,
                     self.tx.clone(),
                 );
             }
@@ -273,11 +279,17 @@ impl App {
         // 列表标题跑马灯
         let title_width = items
             .get(selected)
-            .map(|item| util::est_w(&crate::title_i18n::display(&item.title), 12.0))
+            .map(|item| {
+                crate::emoji::estimate_width(&crate::title_i18n::display(&item.title), 12.0)
+            })
             .unwrap_or(0.0);
         list_model
             .set_title_marquee(layout == VideoLayout::List && title_width > content_width - 16.0);
-        list_model.set_title_shift(yoyo_shift(title_width, content_width - 16.0, self.marq_t));
+        list_model.set_title_shift(yoyo_shift(
+            title_width,
+            content_width - 16.0,
+            self.marquee_time,
+        ));
 
         let grid_start = if layout == VideoLayout::List {
             0
@@ -285,26 +297,26 @@ impl App {
             start
         };
         let current_view = (
-            source,
+            cover_source,
             layout,
-            self.page,
+            self.nav.page,
             grid_start,
             self.settings.menu_position,
         );
-        if dirty || self.home_view != Some(current_view) {
-            self.home_view = Some(current_view);
+        if dirty || self.home.synced_view != Some(current_view) {
+            self.home.synced_view = Some(current_view);
             if collection {
-                self.collection_dirty = false;
+                self.collection.dirty = false;
             } else {
-                self.home_dirty = false;
+                self.home.dirty = false;
             }
             if layout == VideoLayout::List {
                 if history {
                     let prepared = build_history_rows(items, row_height as f32);
-                    self.row_tops = prepared.tops.clone();
+                    self.home.row_tops = prepared.tops.clone();
                     sync_list(&self.ui, prepared.rows, prepared.headers, prepared.tops);
                 } else if let Some(live) = live_layout {
-                    self.row_tops = live.tops.clone();
+                    self.home.row_tops = live.tops.clone();
                     sync_list(
                         &self.ui,
                         items.iter().map(video_row).collect(),
@@ -316,7 +328,7 @@ impl App {
                     let tops: Vec<f32> = (0..items.len())
                         .map(|i| i as f32 * row_height as f32)
                         .collect();
-                    self.row_tops = tops.clone();
+                    self.home.row_tops = tops.clone();
                     sync_list(&self.ui, rows, Vec::new(), tops);
                 }
             } else {
@@ -336,7 +348,7 @@ impl App {
                         covers
                             .get(index)
                             .and_then(Clone::clone)
-                            .unwrap_or_else(|| self.ph.clone()),
+                            .unwrap_or_else(|| self.placeholder.clone()),
                     );
                 }
                 list_model.set_cols(columns as i32);
@@ -346,7 +358,7 @@ impl App {
                     (start..end)
                         .map(|index| {
                             (if live_layout.is_some() {
-                                self.live_list.column(index, columns)
+                                self.home.live.column(index, columns)
                             } else {
                                 index % columns
                             }) as i32
@@ -372,7 +384,7 @@ impl App {
             }
         }
         list_model.set_grid_active(if selected < items.len() {
-            self.sel - grid_start as i32
+            self.nav.sel - grid_start as i32
         } else {
             -1
         });

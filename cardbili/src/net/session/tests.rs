@@ -26,3 +26,15 @@ fn cookie_lookup_requires_exact_name() {
     );
     assert_eq!(cookie("bili_jct_extra=wrong", "bili_jct"), None);
 }
+
+#[test]
+fn user_id_requires_complete_cookie_name_and_skips_empty_values() {
+    assert_eq!(
+        user_id("SESSDATA=dummy; DedeUserID=123; bili_jct=dummy"),
+        "123"
+    );
+    assert_eq!(user_id("DedeUserID=; DedeUserID=456"), "456");
+    assert_eq!(user_id("otherDedeUserID=123; DedeUserID_extra=456"), "");
+    assert_eq!(user_id("DedeUserID="), "");
+    assert_eq!(user_id(""), "");
+}

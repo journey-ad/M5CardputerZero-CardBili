@@ -1,16 +1,17 @@
 import { Meta, I18n } from "../state.slint";
+import { Theme } from "../theme.slint";
 
 // 关于页两列表格单元，名称与协议共用字体与颜色
 component AboutCell inherits Text {
     in property <string> label: "";
     text: self.label;
-    color: #cfd8e6;
-    font-family: "Fusion Pixel 10px Prop zh-Hans";
-    font-size: 10px;
+    color: Theme.text-body;
+    font-family: Theme.font-sm;
+    font-size: Theme.size-sm;
 }
 
 export component AboutPage inherits Rectangle {
-    width: 100%; height: 100%; background: #0b0f17;
+    width: 100%; height: 100%; background: Theme.bg;
     property <length> _content-h: body.preferred-height;
     changed _content-h => { Meta.about-content-h = self._content-h; }
     init => { Meta.about-content-h = self._content-h; }
@@ -21,17 +22,17 @@ export component AboutPage inherits Rectangle {
             Rectangle {
                 height: 104px;
                 Image { x: (parent.width - self.width) / 2; y: 8px; width: 48px; height: 48px; source: @image-url("../../assets/app-icon.png"); image-fit: contain; image-rendering: pixelated; }
-                Text { x: 0px; y: 62px; width: parent.width; height: 20px; text: "CardBili"; color: #7fb0ff; font-family: "Fusion Pixel 8px Prop zh-Hans"; font-size: 16px; horizontal-alignment: center; }
-                Text { x: 0px; y: 86px; width: parent.width; height: 16px; text: Meta.version; color: #9aa6ba; font-size: 12px; horizontal-alignment: center; }
+                Text { x: 0px; y: 62px; width: parent.width; height: 20px; text: "CardBili"; color: Theme.accent; font-family: Theme.font-xs; font-size: Theme.size-lg; horizontal-alignment: center; }
+                Text { x: 0px; y: 86px; width: parent.width; height: 16px; text: Meta.version; color: Theme.text-secondary; font-size: Theme.size-md; horizontal-alignment: center; }
             }
             Text {
-                text: Meta.about-text; color: #cfd8e6;
-                font-family: "Fusion Pixel 10px Prop zh-Hans"; font-size: 10px;
+                text: Meta.about-text; color: Theme.text-body;
+                font-family: Theme.font-sm; font-size: Theme.size-sm;
                 wrap: word-wrap; horizontal-alignment: center;
             }
             Text {
-                text: I18n.tr("开源组件"); color: #cfd8e6;
-                font-family: "Fusion Pixel 10px Prop zh-Hans"; font-size: 10px;
+                text: I18n.tr("开源组件"); color: Theme.text-body;
+                font-family: Theme.font-sm; font-size: Theme.size-sm;
                 horizontal-alignment: center;
             }
             HorizontalLayout {
@@ -57,8 +58,8 @@ export component AboutPage inherits Rectangle {
                 }
             }
             Text {
-                text: "LICENSE"; color: #cfd8e6;
-                font-family: "Fusion Pixel 10px Prop zh-Hans"; font-size: 10px;
+                text: "LICENSE"; color: Theme.text-body;
+                font-family: Theme.font-sm; font-size: Theme.size-sm;
                 horizontal-alignment: center;
             }
             HorizontalLayout {

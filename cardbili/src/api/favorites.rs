@@ -1,13 +1,17 @@
-use super::*;
+use super::{api_err, cache, count_text, model, CachePolicy, Item};
 
-pub fn folders(mid: &str, cookies: &str) -> Result<Vec<model::FavoriteFolder>, String> {
+pub fn folders(
+    mid: &str,
+    cookies: &str,
+    policy: CachePolicy,
+) -> Result<Vec<model::FavoriteFolder>, String> {
     let mut folders = Vec::new();
     let mut page = 1;
     loop {
         let url = format!(
             "https://api.bilibili.com/x/v3/fav/folder/created/list?up_mid={mid}&pn={page}&ps=50"
         );
-        let value = cache::api_json(&url, Some(cookies), cache::TTL_LIST)?;
+        let value = cache::api_json(&url, Some(cookies), cache::TTL_LIST, policy)?;
         if value["code"].as_i64() != Some(0) {
             return Err(api_err(crate::i18n::tr("收藏夹"), &value));
         }
@@ -29,9 +33,14 @@ pub fn folders(mid: &str, cookies: &str) -> Result<Vec<model::FavoriteFolder>, S
     Ok(folders)
 }
 
-pub fn videos(folder: i64, page: u32, cookies: &str) -> Result<model::VideoPage, String> {
+pub fn videos(
+    folder: i64,
+    page: u32,
+    cookies: &str,
+    policy: CachePolicy,
+) -> Result<model::VideoPage, String> {
     let url = format!("https://api.bilibili.com/x/v3/fav/resource/list?media_id={folder}&pn={page}&ps=20&order=mtime&type=0&tid=0&platform=web");
-    let value = cache::api_json(&url, Some(cookies), cache::TTL_LIST)?;
+    let value = cache::api_json(&url, Some(cookies), cache::TTL_LIST, policy)?;
     if value["code"].as_i64() != Some(0) {
         return Err(api_err(crate::i18n::tr("收藏视频"), &value));
     }

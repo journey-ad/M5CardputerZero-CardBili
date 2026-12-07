@@ -1,8 +1,9 @@
-use slint::ComponentHandle as _;
+use super::input::{Dir, Key};
+use super::overlays::ConfirmModal;
 use super::*;
 
-#[derive(Debug)]
-pub(super) enum Action {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::app) enum Action {
     ClearCache,
     Coin,
     #[cfg(all(feature = "desktop", windows))]
@@ -13,37 +14,40 @@ pub(super) enum Action {
 
 impl App {
     pub(super) fn confirm(&mut self, action: Action, title: &str, message: &str, label: &str) {
-        let confirm = self.ui.global::<crate::Confirm>();
         crate::diagnostics::write(format_args!("[确认] 打开 {action:?}"));
-        self.confirmation = Some(action);
-        self.direction_hold = None;
-        self.return_hold = None;
-        confirm.set_title(title.into());
-        confirm.set_message(message.into());
-        confirm.set_label(label.into());
-        confirm.set_selected(false);
-        confirm.set_open(true);
+        self.overlays.confirm = Some(ConfirmModal {
+            action,
+            title: title.into(),
+            message: message.into(),
+            label: label.into(),
+            selected: false,
+        });
+        self.input.direction_hold = None;
+        self.input.return_hold = None;
     }
 
-    pub(super) fn confirmation_key(&mut self, key: &str) {
-        let confirm = self.ui.global::<crate::Confirm>();
+    pub(super) fn confirmation_key(&mut self, key: Key) {
+        let Some(modal) = self.overlays.confirm.as_mut() else {
+            return;
+        };
         match key {
-            "LEFT" | "z" => confirm.set_selected(false),
-            "RIGHT" | "c" => confirm.set_selected(true),
-            "TAB" | "BACKTAB" => {
-                confirm.set_selected(!confirm.get_selected());
+            Key::Dir(Dir::Left) => modal.selected = false,
+            Key::Dir(Dir::Right) => modal.selected = true,
+            Key::Tab | Key::Backtab => modal.selected = !modal.selected,
+            Key::Enter | Key::Space => {
+                let accepted = modal.selected;
+                self.finish_confirmation(accepted);
             }
-            "ENTER" | "SPACE" => self.finish_confirmation(confirm.get_selected()),
-            "ESC" | "ESC_HOLD" | "BACKSPACE" | "8" => self.finish_confirmation(false),
+            Key::Esc | Key::Backspace | Key::Slot(4) => self.finish_confirmation(false),
             _ => {}
         }
     }
 
     pub(super) fn finish_confirmation(&mut self, accepted: bool) {
-        let Some(action) = self.confirmation.take() else {
+        let Some(modal) = self.overlays.confirm.take() else {
             return;
         };
-        self.ui.global::<crate::Confirm>().set_open(false);
+        let action = modal.action;
         crate::diagnostics::write(format_args!("[确认] {action:?} 确认={accepted}"));
         if accepted {
             match action {

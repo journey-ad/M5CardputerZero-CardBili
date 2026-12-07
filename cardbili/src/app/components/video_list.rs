@@ -1,3 +1,4 @@
+use super::super::input::{Dir, Key};
 use super::super::*;
 use slint::ComponentHandle as _;
 
@@ -70,14 +71,12 @@ pub(in crate::app) fn sync_list(
     list_model.set_row_tops(ModelRc::new(VecModel::from(tops)));
 }
 
-pub(in crate::app) fn list_source(tab: HomeTab, mine_detail: i32) -> Option<usize> {
-    match tab {
-        HomeTab::Recommended | HomeTab::Popular | HomeTab::Dynamic | HomeTab::Live => {
-            Some(tab.index())
-        }
-        HomeTab::Mine if mine_detail >= 0 => Some(mine_detail as usize),
-        _ => None,
-    }
+pub(in crate::app) fn list_source(
+    tab: HomeTab,
+    mine_feed: Option<FeedSource>,
+) -> Option<FeedSource> {
+    tab.feed_source()
+        .or_else(|| (tab == HomeTab::Mine).then_some(mine_feed).flatten())
 }
 
 // 首屏刷新保留后续页、已解码封面和选中项的列表位置
@@ -109,32 +108,31 @@ pub(in crate::app) fn refresh_first_page(
 }
 
 impl App {
-    pub(in crate::app) fn video_list_key(&mut self, key: &str, len: usize) -> bool {
-        if key == "v" {
-            self.view = self.view.cycle(1);
+    pub(in crate::app) fn video_list_key(&mut self, key: Key, len: usize) -> bool {
+        if key == Key::Char('v') {
+            self.nav.view = self.nav.view.cycle(1);
             self.settings_changed = true;
             return true;
         }
-        let layout = self.view;
-        let columns = video_columns(layout) as i32;
+        let columns = video_columns(self.nav.view) as i32;
         let step = match key {
-            "UP" => Some(-columns),
-            "DOWN" => Some(columns),
-            "LEFT" => Some(-1),
-            "RIGHT" => Some(1),
-            _ => None,
+            Key::Dir(Dir::Up) => Some(-columns),
+            Key::Dir(Dir::Down) => Some(columns),
+            Key::Dir(Dir::Left) => Some(-1),
+            Key::Dir(Dir::Right) => Some(1),
+            _ => return false,
         };
         if let Some(step) = step {
-            let next = if self.page == Page::Home
-                && self.tab == HomeTab::Live
-                && matches!(key, "UP" | "DOWN")
+            let next = if self.nav.page == Page::Home
+                && self.nav.tab == HomeTab::Live
+                && matches!(key, Key::Dir(Dir::Up | Dir::Down))
             {
-                self.live_list.move_vertical(self.sel, step)
+                self.home.live.move_vertical(self.nav.sel, step)
             } else {
-                (self.sel + step).max(0)
+                (self.nav.sel + step).max(0)
             };
             if next < len as i32 {
-                self.sel = next;
+                self.nav.sel = next;
             }
             return true;
         }

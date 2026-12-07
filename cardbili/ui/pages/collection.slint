@@ -1,41 +1,42 @@
 import { Text } from "../components/base/text.slint";
 import { Collection, Layout, I18n } from "../state.slint";
+import { Theme } from "../theme.slint";
 import { VideoList } from "../components/video/view.slint";
 import { Icon, Icons } from "../components/base/icons.slint";
 
 export component CollectionPage inherits Rectangle {
-    width: 100%; height: 100%; background: #0b0f17;
+    width: 100%; height: 100%; background: Theme.bg;
     header := Rectangle {
         x: 0px; y: 0px; width: parent.width;
         height: Layout.video-y;
-        background: #121a2a;
+        background: Theme.surface;
         if Collection.is-author: Rectangle {
-            x: 6px; y: 3px; width: 24px; height: 24px; background: #1f2b45;
+            x: 6px; y: 3px; width: 24px; height: 24px; background: Theme.selected-bg;
             if Collection.has-avatar: Image { width: 100%; height: 100%; source: Collection.avatar; image-fit: cover; }
-            if !Collection.has-avatar: Icon { x: 5px; y: 4px; width: 16px; height: 16px; source: Icons.user; colorize: #7fb0ff; }
+            if !Collection.has-avatar: Icon { x: 5px; y: 4px; width: 16px; height: 16px; source: Icons.user; colorize: Theme.accent; }
         }
         if Collection.is-author: HorizontalLayout {
             x: 42px; y: 0px; width: parent.width - 48px; height: 16px;
             spacing: 4px; alignment: start;
             Text {
                 max-width: parent.width - 34px; text: Collection.name;
-                color: #e6ebf5; font-size: 12px; overflow: elide;
+                color: Theme.text-primary; font-size: Theme.size-md; overflow: elide;
                 vertical-alignment: center;
             }
             Text {
-                text: Collection.level; color: #ffcf6e; font-size: 10px;
-                font-family: "Fusion Pixel 10px Prop zh-Hans"; vertical-alignment: center;
+                text: Collection.level; color: Theme.gold; font-size: Theme.size-sm;
+                font-family: Theme.font-sm; vertical-alignment: center;
             }
         }
         if Collection.is-author: Text {
             x: 42px; y: 16px; width: parent.width - 48px; height: 14px;
             text: "UID " + Collection.uid + (Collection.followers == "" ? "" : "  " + Collection.followers);
-            color: #9aa6ba; font-size: 10px; font-family: "Fusion Pixel 10px Prop zh-Hans";
+            color: Theme.text-secondary; font-size: Theme.size-sm; font-family: Theme.font-sm;
             vertical-alignment: center; overflow: elide;
         }
         if !Collection.is-author: Text {
             x: 8px; width: parent.width - 16px; height: parent.height;
-            text: Collection.title; color: #7fb0ff; font-size: 12px;
+            text: Collection.title; color: Theme.accent; font-size: Theme.size-md;
             vertical-alignment: center; overflow: elide;
         }
     }
@@ -46,7 +47,7 @@ export component CollectionPage inherits Rectangle {
     if videos.empty: Text {
         x: 8px; y: header.height; width: parent.width - 16px; height: videos.height;
         text: Collection.loading ? I18n.tr("加载中…") : (Collection.error != "" ? Collection.error : (Collection.is-author ? I18n.tr("暂无作品") : Collection.empty));
-        color: #9aa6ba; font-size: 12px; wrap: word-wrap;
+        color: Theme.text-secondary; font-size: Theme.size-md; wrap: word-wrap;
         horizontal-alignment: center; vertical-alignment: center;
     }
 }

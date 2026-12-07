@@ -14,13 +14,51 @@ pub struct Item {
     pub duration_secs: f64,
 }
 
-#[derive(Clone, Default)]
+/// 首页与我的页共用的五个视频数据源
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum FeedSource {
+    Recommended,
+    Popular,
+    Dynamic,
+    Live,
+    History,
+}
+
+impl FeedSource {
+    pub const COUNT: usize = 5;
+    pub const ALL: [Self; Self::COUNT] = [
+        Self::Recommended,
+        Self::Popular,
+        Self::Dynamic,
+        Self::Live,
+        Self::History,
+    ];
+
+    pub const fn slot(self) -> usize {
+        match self {
+            Self::Recommended => 0,
+            Self::Popular => 1,
+            Self::Dynamic => 2,
+            Self::Live => 3,
+            Self::History => 4,
+        }
+    }
+}
+
+/// 封面异步下载对应的目标列表
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum CoverSource {
+    Feed(FeedSource),
+    Collection,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Owner {
     pub mid: String,
     pub name: String,
 }
 
-#[derive(Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum VideoSource {
     Author(Owner),
     Related(String),
@@ -354,7 +392,7 @@ pub struct FollowingPage {
     pub has_more: bool,
 }
 
-#[derive(Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FavoriteFolder {
     pub id: i64,
     pub title: String,

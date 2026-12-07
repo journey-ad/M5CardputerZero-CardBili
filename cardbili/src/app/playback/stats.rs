@@ -200,40 +200,43 @@ fn line(label: &str, value: String) -> StatLine {
 impl App {
     pub(in crate::app) fn update_net_stats(&mut self) {
         let player = self.ui.global::<crate::Player>();
-        let (id, tech, live) = if let Some(info) = &self.live {
-            (line("Room ID", info.room_id.to_string()), &info.tech, true)
-        } else if let Some(info) = &self.current_play {
-            let id = format!("{}:{}", info.bvid, info.cid);
-            (line("Video Info", id), &info.tech, false)
-        } else {
-            return;
+        let (id, tech, live, retries) = match &self.playback.session {
+            super::PlaybackSession::Live(live) => (
+                line("Room ID", live.info.room_id.to_string()),
+                live.info.tech.clone(),
+                true,
+                live.recovery.attempts,
+            ),
+            super::PlaybackSession::Vod(vod) => {
+                let id = format!("{}:{}", vod.info.bvid, vod.info.cid);
+                (line("Video Info", id), vod.info.tech.clone(), false, 0)
+            }
+            super::PlaybackSession::None => return,
         };
-        if self.stats.media_id != id.value.as_str() {
-            self.stats = StatsState {
+        if self.playback.stats.media_id != id.value.as_str() {
+            self.playback.stats = StatsState {
                 media_id: id.value.to_string(),
                 ..Default::default()
             };
         }
         let now = Instant::now();
-        if self
-            .stats
+        if self.playback.stats
             .last_update
             .is_some_and(|last| now.duration_since(last).as_secs_f64() < 1.0)
         {
             return;
         }
-        self.stats.last_update = Some(now);
-        let snapshot = self
-            .player
+        self.playback.stats.last_update = Some(now);
+        let snapshot = self.playback.player
             .as_ref()
-            .map(|p| (p.gen, p.statistics(self.frames_in_seg)));
+            .map(|p| (p.gen, p.statistics(self.playback.frames_in_seg)));
         let input = snapshot
             .as_ref()
             .and_then(|(gen, stats)| Some((*gen, stats.decoder.received_bytes?)));
         let buffer_seconds = snapshot
             .as_ref()
             .map_or(0.0, |(_, stats)| stats.buffer_seconds);
-        let speed = self.stats.record(now, input, Some(buffer_seconds));
+        let speed = self.playback.stats.record(now, input, Some(buffer_seconds));
 
         let stats = snapshot.as_ref().map(|(_, stats)| stats);
         let fps = match stats.and_then(|stats| stats.decoder.source_fps) {
@@ -285,8 +288,7 @@ impl App {
             head.push(line("Bitrate", bitrate_text(bandwidth)));
         }
 
-        let retries = self.live_recovery.attempts;
-        let debug = match (self.player.as_ref(), stats) {
+        let debug = match (self.playback.player.as_ref(), stats) {
             (Some(player), Some(stats)) => {
                 let state = if player.finished {
                     "ended"
@@ -312,14 +314,14 @@ impl App {
             line("Date", date_text()),
         ];
         player.set_connection_samples(build(
-            &self.stats.connection,
-            self.stats.cursor.unwrap_or(0),
+            &self.playback.stats.connection,
+            self.playback.stats.cursor.unwrap_or(0),
             &BANDWIDTH_THRESHOLDS,
             &BANDWIDTH_COLORS,
         ));
         player.set_buffer_samples(build(
-            &self.stats.buffer,
-            self.stats.cursor.unwrap_or(0),
+            &self.playback.stats.buffer,
+            self.playback.stats.cursor.unwrap_or(0),
             &BUFFER_THRESHOLDS,
             &BUFFER_COLORS,
         ));

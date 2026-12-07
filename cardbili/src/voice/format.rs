@@ -11,6 +11,12 @@ pub enum Punctuation {
 }
 
 impl Punctuation {
+    pub const ALL: [Self; 3] = [Self::Full, Self::OmitTrailing, Self::Spaces];
+
+    pub fn index(self) -> i32 {
+        Self::ALL.iter().position(|mode| *mode == self).unwrap() as i32
+    }
+
     pub fn label(self) -> &'static str {
         match self {
             Self::Full => crate::i18n::tr("添加完整标点"),
@@ -20,9 +26,7 @@ impl Punctuation {
     }
 
     pub fn cycle(self, step: i32) -> Self {
-        let all = [Self::Full, Self::OmitTrailing, Self::Spaces];
-        let index = all.iter().position(|mode| *mode == self).unwrap() as i32;
-        all[(index + step).rem_euclid(3) as usize]
+        Self::ALL[(self.index() + step).rem_euclid(Self::ALL.len() as i32) as usize]
     }
 }
 

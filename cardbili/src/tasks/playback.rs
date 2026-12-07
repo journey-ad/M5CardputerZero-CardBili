@@ -1,6 +1,7 @@
 use crate::{
     api,
-    model::{CommentEmote, VideoAction},
+    cache::CachePolicy,
+    model::{AudioTrack, CommentEmote, VideoAction},
     Msg,
 };
 use std::{sync::mpsc::Sender, thread};
@@ -28,7 +29,7 @@ pub fn react(
 
 pub fn comments(aid: i64, page: u32, cookies: Option<String>, request: u64, tx: Sender<Msg>) {
     thread::spawn(move || {
-        let result = api::playback::comments(aid, page, cookies.as_deref());
+        let result = api::playback::comments(aid, page, cookies.as_deref(), CachePolicy::Standard);
         let _ = tx.send(Msg::Comments(request, page, result));
     });
 }
@@ -66,7 +67,7 @@ pub fn chapters(bvid: String, cid: i64, cookies: Option<String>, tx: Sender<Msg>
     thread::spawn(move || {
         let _ = tx.send(Msg::Chapters(
             cid,
-            api::sections::chapters(&bvid, cid, cookies.as_deref()),
+            api::sections::chapters(&bvid, cid, cookies.as_deref(), CachePolicy::Standard),
         ));
     });
 }
@@ -77,5 +78,55 @@ pub fn watching(bvid: String, cid: i64, cookies: Option<String>, request: u64, t
             request,
             api::sections::watching(&bvid, cid, cookies.as_deref()),
         ));
+    });
+}
+
+pub fn load_media_tracks(
+    bvid: String,
+    cid: i64,
+    cookies: Option<String>,
+    request: u64,
+    tx: Sender<Msg>,
+) {
+    thread::spawn(move || {
+        thread::scope(|scope| {
+            scope.spawn(|| {
+                let result =
+                    api::subtitle::tracks(&bvid, cid, cookies.as_deref(), CachePolicy::Standard);
+                let _ = tx.send(Msg::SubtitleTracks(request, result));
+            });
+            let result = api::audio::tracks(&bvid, cid, cookies.as_deref(), CachePolicy::Standard);
+            let _ = tx.send(Msg::AudioTracks(request, result));
+        });
+    });
+}
+
+pub fn load_subtitle_cues(url: String, request: u64, index: i32, tx: Sender<Msg>) {
+    thread::spawn(move || {
+        let result = api::subtitle::cues(&url);
+        let _ = tx.send(Msg::SubtitleCues(request, index, result));
+    });
+}
+
+pub fn load_audio_stream(
+    bvid: String,
+    cid: i64,
+    cdn: String,
+    cookies: Option<String>,
+    track: AudioTrack,
+    request: u64,
+    selected: i32,
+    tx: Sender<Msg>,
+) {
+    thread::spawn(move || {
+        let result = api::audio::stream_urls(
+            &bvid,
+            cid,
+            &cdn,
+            cookies.as_deref(),
+            &track,
+            CachePolicy::Standard,
+        );
+        let _ = tx.send(Msg::AudioSwitched(request, selected, result));
     });
 }

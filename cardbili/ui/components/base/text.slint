@@ -1,4 +1,5 @@
 import { Preferences } from "../../state.slint";
+import { Theme } from "../../theme.slint";
 
 export struct RichPart { text: string, glyph: int, size: length }
 export struct RichLine { height: length, parts: [RichPart] }
@@ -46,7 +47,7 @@ export component Text {
         x: 0px; y: 0px;
         width: root.width;
         height: root.height;
-        font-size: 12px;
+        font-size: Theme.size-md;
         text: EmojiFont.prepare(root.text, EmojiFont.layout-revision);
     }
     Rectangle {

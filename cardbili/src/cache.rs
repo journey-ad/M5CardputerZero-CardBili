@@ -26,7 +26,10 @@ const LOW_WATER: u64 = MAX_BYTES * 9 / 10;
 static IMAGE_DOWNLOAD_PAUSED: (Mutex<bool>, Condvar) = (Mutex::new(false), Condvar::new());
 
 pub fn pause_images(paused: bool) {
-    let mut state = IMAGE_DOWNLOAD_PAUSED.0.lock().unwrap();
+    let mut state = IMAGE_DOWNLOAD_PAUSED
+        .0
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
     if *state != paused {
         *state = paused;
         IMAGE_DOWNLOAD_PAUSED.1.notify_all();
@@ -39,39 +42,23 @@ static SIZE: Mutex<Option<u64>> = Mutex::new(None);
 
 static SEQ: AtomicUsize = AtomicUsize::new(0);
 
-thread_local! {
-    static FORCE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-}
-
-// 当前线程的强制刷新开关
-pub fn set_force(v: bool) {
-    FORCE.with(|f| f.set(v));
-    diagnostics::write(format_args!("[缓存] 强制刷新={v}"));
-}
-
-fn force_on() -> bool {
-    FORCE.with(|f| f.get())
-}
-
 // 缓存预览阶段可接受的数据最大年龄，单位为秒
 const STALE_MAX: u64 = 7 * 86400;
 
-thread_local! {
-    static CACHED_ONLY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-}
-
-// 当前线程读取缓存预览数据的开关
-pub fn set_cached_only(v: bool) {
-    CACHED_ONLY.with(|f| f.set(v));
-    diagnostics::write(format_args!("[缓存] 缓存预览={v}"));
-}
-
-fn cached_only_on() -> bool {
-    CACHED_ONLY.with(|f| f.get())
+/// 接口缓存读取策略
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum CachePolicy {
+    /// 按接口 TTL 读取缓存，未命中时请求网络并回填
+    #[default]
+    Standard,
+    /// 仅读取本地缓存预览，未命中时直接返回错误
+    CachedOnly,
+    /// 跳过本地缓存读取，直接请求网络并更新缓存
+    ForceRefresh,
 }
 
 fn base() -> PathBuf {
-    crate::util::cache_dir()
+    crate::paths::cache_dir()
 }
 
 fn api_dir() -> PathBuf {
@@ -132,7 +119,7 @@ fn entries() -> std::io::Result<Vec<(PathBuf, fs::Metadata)>> {
 
 pub fn usage() -> std::io::Result<u64> {
     init();
-    let mut size = SIZE.lock().unwrap();
+    let mut size = SIZE.lock().unwrap_or_else(|e| e.into_inner());
     match *size {
         Some(bytes) => Ok(bytes),
         None => {
@@ -146,7 +133,7 @@ pub fn usage() -> std::io::Result<u64> {
 
 pub fn clear() -> std::io::Result<()> {
     init();
-    let mut size = SIZE.lock().unwrap();
+    let mut size = SIZE.lock().unwrap_or_else(|e| e.into_inner());
     let result = (|| -> std::io::Result<()> {
         for directory in [api_dir(), img_dir()] {
             fs::remove_dir_all(&directory)?;
@@ -185,7 +172,7 @@ fn mtime(path: &Path) -> u64 {
 
 // 原子写入：完整写入临时文件后再重命名
 fn write_atomic(path: &Path, data: &[u8]) {
-    let mut size = SIZE.lock().unwrap();
+    let mut size = SIZE.lock().unwrap_or_else(|e| e.into_inner());
     let result = (|| -> std::io::Result<()> {
         let total = match *size {
             Some(bytes) => bytes,
@@ -282,8 +269,13 @@ fn read_cached(path: &Path, max_age: u64) -> Option<Value> {
 }
 
 // 带缓存的接口请求
-pub fn api_json(url: &str, cookies: Option<&str>, ttl: u64) -> Result<Value, String> {
-    api_json_with(url, cookies, ttl, || net::get(url, cookies))
+pub fn api_json(
+    url: &str,
+    cookies: Option<&str>,
+    ttl: u64,
+    policy: CachePolicy,
+) -> Result<Value, String> {
+    api_json_with(url, cookies, ttl, policy, || net::get(url, cookies))
 }
 
 // 缓存键使用业务参数，请求签名在缓存未命中时生成
@@ -291,38 +283,55 @@ pub fn api_json_with(
     cache_key: &str,
     cookies: Option<&str>,
     ttl: u64,
+    policy: CachePolicy,
     fetch: impl FnOnce() -> Result<String, String>,
 ) -> Result<Value, String> {
     init();
-    // 缓存按账号隔离：登录时以 mid 作为业务标识，避免不同账号共用同一接口缓存
+    // 缓存按账号隔离：登录时以 mid 作为业务标识
     let tag = match cookies {
-        Some(c) if !c.is_empty() => format!("u:{}", crate::util::parse_mid(c)),
+        Some(c) if !c.is_empty() => format!("u:{}", crate::net::session::user_id(c)),
         _ => "a".to_string(),
     };
     let path = cache_path(&api_dir(), &key_of(&format!("{cache_key}\n{tag}")), "json");
+    read_or_fetch(cache_key, &path, ttl, policy, fetch)
+}
+
+fn read_or_fetch(
+    cache_key: &str,
+    path: &Path,
+    ttl: u64,
+    policy: CachePolicy,
+    fetch: impl FnOnce() -> Result<String, String>,
+) -> Result<Value, String> {
     let endpoint = cache_key.split(['?', '#']).next().unwrap_or(cache_key);
-    // 强制刷新优先于缓存预览，普通请求按有效期读取
-    if !force_on() {
-        let max_age = if cached_only_on() { STALE_MAX } else { ttl };
-        if let Some(v) = read_cached(&path, max_age) {
+    match policy {
+        CachePolicy::Standard | CachePolicy::CachedOnly => {
+            let max_age = if policy == CachePolicy::CachedOnly {
+                STALE_MAX
+            } else {
+                ttl
+            };
+            if let Some(v) = read_cached(path, max_age) {
+                diagnostics::write(format_args!(
+                    "[缓存] 接口命中 {endpoint} {} 有效期={max_age}s",
+                    path.display()
+                ));
+                return Ok(v);
+            }
             diagnostics::write(format_args!(
-                "[缓存] 接口命中 {endpoint} {} 有效期={max_age}s",
+                "[缓存] 接口未命中 {endpoint} {} 有效期={max_age}s",
                 path.display()
             ));
-            return Ok(v);
+            if policy == CachePolicy::CachedOnly {
+                return Err(crate::i18n::tr("缓存未命中").to_string());
+            }
         }
-        diagnostics::write(format_args!(
-            "[缓存] 接口未命中 {endpoint} {} 有效期={max_age}s",
-            path.display()
-        ));
-        if cached_only_on() {
-            return Err(crate::i18n::tr("缓存未命中").to_string());
+        CachePolicy::ForceRefresh => {
+            diagnostics::write(format_args!(
+                "[缓存] 接口强制刷新 {endpoint} {}",
+                path.display()
+            ));
         }
-    } else {
-        diagnostics::write(format_args!(
-            "[缓存] 接口强制刷新 {endpoint} {}",
-            path.display()
-        ));
     }
     let s = fetch()?;
     let v = net::parse_json(cache_key, &s).map_err(|e| {
@@ -332,7 +341,7 @@ pub fn api_json_with(
         )
     })?;
     if v["code"].as_i64() == Some(0) {
-        write_atomic(&path, s.as_bytes());
+        write_atomic(path, s.as_bytes());
     }
     Ok(v)
 }
@@ -402,12 +411,15 @@ fn cached_image(pic: &str, width: u32, height: u32, alpha: bool) -> Option<Pixel
     } else {
         url.clone()
     };
-    let paused = IMAGE_DOWNLOAD_PAUSED.0.lock().unwrap();
+    let paused = IMAGE_DOWNLOAD_PAUSED
+        .0
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
     drop(
         IMAGE_DOWNLOAD_PAUSED
             .1
             .wait_while(paused, |paused| *paused)
-            .unwrap(),
+            .unwrap_or_else(|e| e.into_inner()),
     );
     let bytes = net::get_bytes(&download_url).ok()?;
     let img = image::load_from_memory(&bytes)
@@ -435,9 +447,9 @@ fn cached_image(pic: &str, width: u32, height: u32, alpha: bool) -> Option<Pixel
 
 pub fn invalidate_api(url: &str, cookies: &str) {
     init();
-    let tag = format!("u:{}", crate::util::parse_mid(cookies));
+    let tag = format!("u:{}", crate::net::session::user_id(cookies));
     let path = cache_path(&api_dir(), &key_of(&format!("{url}\n{tag}")), "json");
-    let mut size = SIZE.lock().unwrap();
+    let mut size = SIZE.lock().unwrap_or_else(|e| e.into_inner());
     let bytes = fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
     let result = fs::remove_file(&path);
     if result.is_ok() {

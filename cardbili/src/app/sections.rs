@@ -1,5 +1,7 @@
 use super::*;
 use slint::ComponentHandle as _;
+use super::input::{Dir, Key};
+use super::navigation::NavCommand;
 
 #[derive(Clone, Default)]
 pub(super) struct Sections {
@@ -34,21 +36,21 @@ impl App {
         cid: i64,
         result: Result<Vec<model::Chapter>, String>,
     ) {
-        if self.sections.cid == cid {
-            self.sections.loading = false;
+        if self.overlays.sections.cid == cid {
+            self.overlays.sections.loading = false;
             match result {
-                Ok(chapters) => self.sections.chapters = chapters,
-                Err(error) => self.sections.error = error,
+                Ok(chapters) => self.overlays.sections.chapters = chapters,
+                Err(error) => self.overlays.sections.error = error,
             }
-            self.sections.dirty = true;
+            self.overlays.sections.dirty = true;
         }
     }
 
     pub(super) fn setup_sections(&mut self, bvid: String, cid: i64, parts: Vec<model::VideoPart>) {
-        if self.sections.cid == cid {
+        if self.overlays.sections.cid == cid {
             return;
         }
-        self.sections = Sections {
+        self.overlays.sections = Sections {
             bvid: bvid.clone(),
             cid,
             parts,
@@ -60,92 +62,100 @@ impl App {
     }
 
     pub(super) fn load_chapters(&mut self) {
-        self.sections.loading = true;
-        self.sections.error.clear();
+        self.overlays.sections.loading = true;
+        self.overlays.sections.error.clear();
         tasks::playback::chapters(
-            self.sections.bvid.clone(),
-            self.sections.cid,
-            self.cookies.clone(),
+            self.overlays.sections.bvid.clone(),
+            self.overlays.sections.cid,
+            self.account.cookies.clone(),
             self.tx.clone(),
         );
     }
 
-    pub(super) fn sections_key(&mut self, key: &str) {
-        let count = self.sections.part_count() + self.sections.chapters.len();
+    pub(super) fn open_sections(&mut self) {
+        self.overlays.sections.open = true;
+        self.overlays.sections.dirty = true;
+    }
+
+    pub(super) fn sections_key(&mut self, key: Key) {
+        let count = self.overlays.sections.part_count() + self.overlays.sections.chapters.len();
         match key {
-            "UP" => self.sections.selection = self.sections.selection.saturating_sub(1),
-            "DOWN" => {
-                self.sections.selection = (self.sections.selection + 1).min(count.saturating_sub(1))
+            Key::Dir(Dir::Up) => self.overlays.sections.selection = self.overlays.sections.selection.saturating_sub(1),
+            Key::Dir(Dir::Down) => {
+                self.overlays.sections.selection = (self.overlays.sections.selection + 1).min(count.saturating_sub(1))
             }
-            "LEFT" => self.sections.selection = self.sections.selection.saturating_sub(5),
-            "RIGHT" => {
-                self.sections.selection = (self.sections.selection + 5).min(count.saturating_sub(1))
+            Key::Dir(Dir::Left) => self.overlays.sections.selection = self.overlays.sections.selection.saturating_sub(5),
+            Key::Dir(Dir::Right) => {
+                self.overlays.sections.selection = (self.overlays.sections.selection + 5).min(count.saturating_sub(1))
             }
-            "ESC" | "BACKSPACE" | "p" => self.sections.open = false,
-            "r" => self.load_chapters(),
-            "ENTER" | "SPACE" => {
-                let selected = self.sections.selection;
-                let part_count = self.sections.part_count();
+            Key::Esc | Key::Backspace | Key::Char('p') => self.overlays.sections.open = false,
+            Key::Char('r') => self.load_chapters(),
+            Key::Enter | Key::Space => {
+                let selected = self.overlays.sections.selection;
+                let part_count = self.overlays.sections.part_count();
                 let (cid, start) = if selected < part_count {
-                    (self.sections.parts[selected].cid, 0.0)
-                } else if let Some(chapter) = self.sections.chapters.get(selected - part_count) {
-                    (self.sections.cid, chapter.start)
+                    (self.overlays.sections.parts[selected].cid, 0.0)
+                } else if let Some(chapter) = self.overlays.sections.chapters.get(selected - part_count) {
+                    (self.overlays.sections.cid, chapter.start)
                 } else {
                     return;
                 };
-                self.sections.open = false;
-                if self.page == Page::Player
+                self.overlays.sections.open = false;
+                if self.nav.page == Page::Player
                     && self
-                        .current_play
-                        .as_ref()
+                        .playback
+                        .session.current_vod()
                         .is_some_and(|info| info.cid == cid)
                 {
-                    self.seek_pending = Some(start);
-                    self.seek_deadline = Some(Instant::now());
+                    self.playback.seek_pending = Some(start);
+                    self.playback.seek_deadline = Some(Instant::now());
                 } else {
-                    self.requested_play = Some(self.sections.bvid.clone());
-                    self.requested_cid = Some(cid);
-                    self.play_start = start;
+                    self.request_nav(NavCommand::Play {
+                        bvid: self.overlays.sections.bvid.clone(),
+                        cid: Some(cid),
+                        start,
+                    });
                 }
             }
             _ => return,
         }
-        self.sections.dirty = true;
+        self.overlays.sections.dirty = true;
     }
 
-    pub(super) fn sync_sections(&mut self) {
-        let g_sections = self.ui.global::<crate::Sections>();
-        g_sections.set_open(self.sections.open);
-        if !self.sections.open {
+    pub(super) fn sync_sections_rows(&mut self) {
+        if !self.overlays.sections.dirty {
             return;
         }
-        if self.sections.dirty {
-            self.sections.first = ensure_visible(self.sections.first, self.sections.selection, 5);
-            let parts = self
-                .sections
-                .parts
-                .iter()
-                .take(self.sections.part_count())
-                .enumerate()
-                .map(|(index, part)| Cmt {
-                    user: format!("P{} {}", index + 1, part.title).into(),
-                    text: model::mmss(part.duration).into(),
-                });
-            let chapters = self.sections.chapters.iter().map(|chapter| Cmt {
-                user: chapter.title.as_str().into(),
-                text: model::mmss(chapter.start).into(),
+        let g_sections = self.ui.global::<crate::Sections>();
+        self.overlays.sections.first = ensure_visible(
+            self.overlays.sections.first,
+            self.overlays.sections.selection,
+            5,
+        );
+        let parts = self
+            .overlays
+            .sections
+            .parts
+            .iter()
+            .take(self.overlays.sections.part_count())
+            .enumerate()
+            .map(|(index, part)| Cmt {
+                user: format!("P{} {}", index + 1, part.title).into(),
+                text: model::mmss(part.duration).into(),
             });
-            g_sections.set_rows(ModelRc::new(VecModel::from(
-                parts
-                    .chain(chapters)
-                    .skip(self.sections.first)
-                    .take(5)
-                    .collect::<Vec<_>>(),
-            )));
-            g_sections.set_selected((self.sections.selection - self.sections.first) as i32);
-            self.sections.dirty = false;
-        }
-        g_sections.set_loading(self.sections.loading);
-        g_sections.set_error(self.sections.error.as_str().into());
+        let chapters = self.overlays.sections.chapters.iter().map(|chapter| Cmt {
+            user: chapter.title.as_str().into(),
+            text: model::mmss(chapter.start).into(),
+        });
+        g_sections.set_rows(ModelRc::new(VecModel::from(
+            parts
+                .chain(chapters)
+                .skip(self.overlays.sections.first)
+                .take(5)
+                .collect::<Vec<_>>(),
+        )));
+        g_sections
+            .set_selected((self.overlays.sections.selection - self.overlays.sections.first) as i32);
+        self.overlays.sections.dirty = false;
     }
 }

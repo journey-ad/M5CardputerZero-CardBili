@@ -1,3 +1,5 @@
+use super::input::Key;
+use super::navigation::NavCommand;
 use super::*;
 use slint::ComponentHandle as _;
 
@@ -11,7 +13,7 @@ pub(super) struct Comments {
     pub error: String,
     pub scroll: f64,
     pub dirty: bool,
-    pub requested_emotes: std::collections::HashSet<String>,
+    pub requested_emotes: HashSet<String>,
     rows: Vec<crate::CommentRow>,
     visible: std::ops::Range<usize>,
     width: f32,
@@ -30,12 +32,12 @@ impl Comments {
 
 impl App {
     pub(super) fn open_comments(&mut self, aid: i64) {
-        self.page = Page::Comments;
+        self.nav.page = Page::Comments;
         self.start_comments(aid);
     }
 
     pub(super) fn start_comments(&mut self, aid: i64) {
-        self.comment_page = Comments {
+        self.detail.comments = Comments {
             aid,
             has_more: true,
             dirty: true,
@@ -45,16 +47,16 @@ impl App {
     }
 
     pub(super) fn load_comments(&mut self) {
-        if self.comment_page.loading || !self.comment_page.has_more {
+        if self.detail.comments.loading || !self.detail.comments.has_more {
             return;
         }
-        self.comment_page.loading = true;
-        self.comment_page.error.clear();
+        self.detail.comments.loading = true;
+        self.detail.comments.error.clear();
         tasks::playback::comments(
-            self.comment_page.aid,
-            self.comment_page.page + 1,
-            self.cookies.clone(),
-            self.comments_request,
+            self.detail.comments.aid,
+            self.detail.comments.page + 1,
+            self.account.cookies.clone(),
+            self.detail.comments_request,
             self.tx.clone(),
         );
     }
@@ -65,19 +67,22 @@ impl App {
         page: u32,
         result: Result<model::CommentPage, String>,
     ) {
-        if !matches!(self.page, Page::Comments | Page::Detail) || request != self.comments_request {
+        if !matches!(self.nav.page, Page::Comments | Page::Detail)
+            || request != self.detail.comments_request
+        {
             return;
         }
-        self.comment_page.loading = false;
+        self.detail.comments.loading = false;
         match result {
             Ok(result) => {
-                self.comment_page.has_more = result.has_more && !result.items.is_empty();
+                self.detail.comments.has_more = result.has_more && !result.items.is_empty();
                 let mut pending = Vec::new();
                 for item in &result.items {
                     for emote in &item.emotes {
                         if !crate::emoji::has_emote(&emote.name)
                             && self
-                                .comment_page
+                                .detail
+                                .comments
                                 .requested_emotes
                                 .insert(emote.name.clone())
                         {
@@ -88,21 +93,20 @@ impl App {
                 if !pending.is_empty() {
                     tasks::playback::comment_emotes(pending, self.tx.clone());
                 }
-                self.comment_page.items.extend(result.items);
-                self.comment_page.page = page;
+                self.detail.comments.items.extend(result.items);
+                self.detail.comments.page = page;
             }
-            Err(error) => self.comment_page.error = error,
+            Err(error) => self.detail.comments.error = error,
         }
     }
 
-    pub(super) fn comments_key(&mut self, key: &str) {
+    pub(super) fn comments_key(&mut self, key: Key) {
         if self.scroll_key(key) {
             return;
         }
         match key {
-            "r" => self.load_comments(),
-            "COMPOSE" => self.open_comment_input(),
-            "ESC" | "BACKSPACE" => self.go_back = true,
+            Key::Char('r') => self.load_comments(),
+            Key::Esc | Key::Backspace => self.request_nav(NavCommand::Back),
             _ => {}
         }
     }
@@ -111,11 +115,11 @@ impl App {
         let limit = (self.ui.global::<crate::Comments>().get_content_h() as f64
             - self.ui.global::<crate::Comments>().get_viewport_h() as f64)
             .max(0.0);
-        self.comment_page.scroll = (self.comment_page.scroll + step).clamp(0.0, limit);
+        self.detail.comments.scroll = (self.detail.comments.scroll + step).clamp(0.0, limit);
         if step > 0.0
-            && self.comment_page.scroll >= limit - 60.0
-            && self.comment_page.has_more
-            && self.comment_page.error.is_empty()
+            && self.detail.comments.scroll >= limit - 60.0
+            && self.detail.comments.has_more
+            && self.detail.comments.error.is_empty()
         {
             self.load_comments();
         }
@@ -123,13 +127,13 @@ impl App {
 
     pub(super) fn sync_comments(&mut self) {
         let comments = self.ui.global::<crate::Comments>();
-        if !matches!(self.page, Page::Comments | Page::Detail) {
+        if !matches!(self.nav.page, Page::Comments | Page::Detail) {
             return;
         }
-        comments.set_scroll(self.comment_page.scroll as f32);
-        let page = &mut self.comment_page;
-        let scroll = if self.page == Page::Detail {
-            self.detail_scroll
+        comments.set_scroll(self.detail.comments.scroll as f32);
+        let page = &mut self.detail.comments;
+        let scroll = if self.nav.page == Page::Detail {
+            self.detail.scroll
         } else {
             page.scroll
         };
@@ -195,25 +199,25 @@ impl App {
         let limit = f64::from(
             (page.list_offset + comments.get_content_h() - comments.get_viewport_h()).max(0.0),
         );
-        if self.page == Page::Detail {
+        if self.nav.page == Page::Detail {
             let detail = self.ui.global::<crate::Detail>();
-            if !detail.get_loading() {
-                self.detail_maxv = limit;
-                self.detail_scroll = if std::env::var("BILI_DSEND").is_ok() {
+            if !self.detail.loading {
+                self.detail.max_scroll = limit;
+                self.detail.scroll = if self.launch.detail_scroll_end {
                     limit
                 } else {
-                    (self.detail_scroll + shift).clamp(0.0, limit)
+                    (self.detail.scroll + shift).clamp(0.0, limit)
                 };
-                detail.set_scroll(self.detail_scroll as f32);
-                sync_thumb(&self.ui, self.detail_scroll, limit);
+                detail.set_scroll(self.detail.scroll as f32);
+                sync_thumb(&self.ui, self.detail.scroll, limit);
             }
         } else {
             page.scroll = (page.scroll + shift).clamp(0.0, limit);
             comments.set_scroll(page.scroll as f32);
         }
 
-        let scroll = if self.page == Page::Detail {
-            self.detail_scroll
+        let scroll = if self.nav.page == Page::Detail {
+            self.detail.scroll
         } else {
             page.scroll
         } as f32;

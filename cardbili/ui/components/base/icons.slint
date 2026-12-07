@@ -1,5 +1,7 @@
 // Pixelarticons，MIT 许可，来源版本 c9ecc2da61afde85dbe539025e3d931c6152ad75
 // https://github.com/halfmage/pixelarticons
+import { Theme } from "../../theme.slint";
+
 export global Icons {
     out property <image> comment: @image-url("../../../assets/pixelarticons/comment.svg");
     out property <image> home: @image-url("../../../assets/pixelarticons/home.svg");
@@ -36,7 +38,7 @@ export global Icons {
 export component Icon inherits Image {
     width: 12px;
     height: 12px;
-    colorize: #cfd8e6;
+    colorize: Theme.text-body;
     image-fit: contain;
     image-rendering: pixelated;
 }

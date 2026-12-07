@@ -6,8 +6,25 @@ use slint::{ComponentHandle as _, ModelRc, VecModel};
 pub(in crate::app) struct Media {
     subtitle_tracks: Vec<model::SubtitleTrack>,
     subtitle_cues: Vec<model::SubtitleCue>,
+    pub(in crate::app) subtitle_selected: i32,
     last_subtitle: i32,
     audio_tracks: Vec<model::AudioTrack>,
+    pub(in crate::app) audio_selected: i32,
+}
+
+impl Media {
+    pub(in crate::app) fn subtitle_option_count(&self) -> usize {
+        1 + self.subtitle_tracks.len()
+    }
+
+    pub(in crate::app) fn audio_option_count(&self) -> usize {
+        1 + self.audio_tracks.len()
+    }
+
+    #[cfg(test)]
+    pub(in crate::app) fn set_subtitle_tracks_for_test(&mut self, tracks: Vec<model::SubtitleTrack>) {
+        self.subtitle_tracks = tracks;
+    }
 }
 
 fn target_language() -> &'static str {
@@ -19,62 +36,64 @@ fn target_language() -> &'static str {
 
 impl App {
     pub(in crate::app) fn load_media(&mut self, info: &model::PlayInfo) {
-        self.media = Media::default();
+        if let Some(vod) = self.playback.session.vod_mut() {
+            vod.media = Media::default();
+        }
         let player = self.ui.global::<crate::Player>();
         player.set_subtitle_selected(0);
         player.set_subtitle_text("".into());
         player.set_audio_selected(0);
         self.sync_media_labels();
-        let request = self.play_request;
+        let request = self.playback.request;
         let bvid = info.bvid.clone();
         let cid = info.cid;
-        let cookies = self.cookies.clone();
-        let tx = self.tx.clone();
-        std::thread::spawn(move || {
-            std::thread::scope(|scope| {
-                scope.spawn(|| {
-                    let result = api::subtitle::tracks(&bvid, cid, cookies.as_deref());
-                    let _ = tx.send(Msg::SubtitleTracks(request, result));
-                });
-                let result = api::audio::tracks(&bvid, cid, cookies.as_deref());
-                let _ = tx.send(Msg::AudioTracks(request, result));
-            });
-        });
+        let cookies = self.account.cookies.clone();
+        tasks::playback::load_media_tracks(bvid, cid, cookies, request, self.tx.clone());
     }
 
-    pub(in crate::app) fn restore_media(&mut self, subtitle: i32, audio: i32) {
+    pub(in crate::app) fn restore_media(&mut self) {
         self.sync_media_labels();
+        let Some(vod) = self.playback.session.vod() else {
+            return;
+        };
+        let subtitle = vod.media.subtitle_selected;
+        let audio = vod.media.audio_selected;
+        let cues_empty = vod.media.subtitle_cues.is_empty();
         let player = self.ui.global::<crate::Player>();
         player.set_subtitle_selected(subtitle);
         player.set_audio_selected(audio);
-        if subtitle > 0 && self.media.subtitle_cues.is_empty() {
+        if subtitle > 0 && cues_empty {
             self.apply_subtitle(subtitle);
         }
     }
 
     fn sync_media_labels(&self) {
         let mut labels: Vec<slint::SharedString> = vec![crate::i18n::tr("关闭").into()];
-        for track in &self.media.subtitle_tracks {
-            let name = if track.lan_doc.is_empty() {
-                &track.lan
-            } else {
-                &track.lan_doc
-            };
-            labels.push(if track.is_ai {
-                format!("{name}（AI）").into()
-            } else {
-                name.into()
-            });
+        if let Some(vod) = self.playback.session.vod() {
+            for track in &vod.media.subtitle_tracks {
+                let name = if track.lan_doc.is_empty() {
+                    &track.lan
+                } else {
+                    &track.lan_doc
+                };
+                labels.push(if track.is_ai {
+                    format!("{name}（AI）").into()
+                } else {
+                    name.into()
+                });
+            }
         }
         let player = self.ui.global::<crate::Player>();
         player.set_subtitle_labels(ModelRc::new(VecModel::from(labels)));
         let mut labels = vec![crate::i18n::tr("自动").into()];
-        labels.extend(
-            self.media
-                .audio_tracks
-                .iter()
-                .map(|track| track.title.as_str().into()),
-        );
+        if let Some(vod) = self.playback.session.vod() {
+            labels.extend(
+                vod.media
+                    .audio_tracks
+                    .iter()
+                    .map(|track| track.title.as_str().into()),
+            );
+        }
         player.set_audio_labels(ModelRc::new(VecModel::from(labels)));
     }
 
@@ -84,7 +103,7 @@ impl App {
         request: u64,
         result: Result<Vec<model::SubtitleTrack>, String>,
     ) {
-        if request != self.play_request || self.page != Page::Player {
+        if request != self.playback.request || self.nav.page != Page::Player {
             return;
         }
         let tracks = match result {
@@ -101,43 +120,59 @@ impl App {
             .or_else(|| tracks.iter().position(|track| track.is_ai))
             .map(|index| index as i32 + 1)
             .unwrap_or(0);
-        self.media.subtitle_tracks = tracks;
+        if let Some(vod) = self.playback.session.vod_mut() {
+            vod.media.subtitle_tracks = tracks;
+        } else {
+            return;
+        }
         self.sync_media_labels();
         self.apply_subtitle(selected);
     }
 
     // 0 为关闭，其余选项对应字幕轨
-    pub(super) fn apply_subtitle(&mut self, index: i32) {
-        let url = if index == 0 {
-            None
-        } else {
-            let Some(track) = self.media.subtitle_tracks.get((index - 1) as usize) else {
+    pub(in crate::app) fn apply_subtitle(&mut self, index: i32) {
+        let url = {
+            let Some(vod) = self.playback.session.vod_mut() else {
                 return;
             };
-            Some(track.url.clone())
+            let url = if index == 0 {
+                None
+            } else {
+                let Some(track) = vod.media.subtitle_tracks.get((index - 1) as usize) else {
+                    return;
+                };
+                Some(track.url.clone())
+            };
+            vod.media.subtitle_selected = index;
+            if index > 0 {
+                vod.media.last_subtitle = index;
+            }
+            vod.media.subtitle_cues.clear();
+            url
         };
         let player = self.ui.global::<crate::Player>();
         player.set_subtitle_selected(index);
-        if index > 0 {
-            self.media.last_subtitle = index;
-        }
         player.set_subtitle_text("".into());
-        self.media.subtitle_cues.clear();
-        let Some(url) = url else { return };
-        let request = self.play_request;
-        let tx = self.tx.clone();
-        std::thread::spawn(move || {
-            let result = api::subtitle::cues(&url);
-            let _ = tx.send(Msg::SubtitleCues(request, index, result));
-        });
+        let Some(url) = url.filter(|url| !url.is_empty()) else {
+            return;
+        };
+        tasks::playback::load_subtitle_cues(url, self.playback.request, index, self.tx.clone());
     }
 
-    pub(super) fn toggle_subtitle(&mut self) {
-        if self.media.subtitle_tracks.is_empty() {
+    pub(in crate::app) fn toggle_subtitle(&mut self) {
+        let Some(vod) = self.playback.session.vod() else {
+            return;
+        };
+        if vod.media.subtitle_tracks.is_empty() {
             return;
         }
-        let selected = self.ui.global::<crate::Player>().get_subtitle_selected();
-        self.apply_subtitle(if selected > 0 { 0 } else { self.media.last_subtitle.max(1) });
+        let selected = vod.media.subtitle_selected;
+        let next = if selected > 0 {
+            0
+        } else {
+            vod.media.last_subtitle.max(1)
+        };
+        self.apply_subtitle(next);
     }
 
     pub(in crate::app) fn subtitle_cues_loaded(
@@ -146,14 +181,17 @@ impl App {
         index: i32,
         result: Result<Vec<model::SubtitleCue>, String>,
     ) {
-        if request != self.play_request
-            || self.page != Page::Player
-            || index != self.ui.global::<crate::Player>().get_subtitle_selected()
-        {
+        if request != self.playback.request || self.nav.page != Page::Player {
+            return;
+        }
+        let Some(vod) = self.playback.session.vod_mut() else {
+            return;
+        };
+        if index != vod.media.subtitle_selected {
             return;
         }
         match result {
-            Ok(cues) => self.media.subtitle_cues = cues,
+            Ok(cues) => vod.media.subtitle_cues = cues,
             Err(error) => crate::diagnostics::write(format_args!("[字幕] 加载失败: {error}")),
         }
     }
@@ -161,11 +199,15 @@ impl App {
     pub(super) fn sync_subtitle(&self, position: f64) {
         let player = self.ui.global::<crate::Player>();
         let text = self
-            .media
-            .subtitle_cues
-            .iter()
-            .find(|cue| self.current_play.is_some() && cue.from <= position && position < cue.to)
-            .map(|cue| cue.content.as_str())
+            .playback
+            .session.vod()
+            .and_then(|vod| {
+                vod.media
+                    .subtitle_cues
+                    .iter()
+                    .find(|cue| cue.from <= position && position < cue.to)
+                    .map(|cue| cue.content.as_str())
+            })
             .unwrap_or_default();
         if player.get_subtitle_text() != text {
             player.set_subtitle_text(text.into());
@@ -178,7 +220,7 @@ impl App {
         request: u64,
         result: Result<Vec<model::AudioTrack>, String>,
     ) {
-        if request != self.play_request || self.page != Page::Player {
+        if request != self.playback.request || self.nav.page != Page::Player {
             return;
         }
         let tracks = match result {
@@ -196,30 +238,38 @@ impl App {
                 .map(|track| (&track.lang, &track.title, track.production_type))
                 .collect::<Vec<_>>()
         ));
-        self.media.audio_tracks = tracks;
+        if let Some(vod) = self.playback.session.vod_mut() {
+            vod.media.audio_tracks = tracks;
+        } else {
+            return;
+        }
         self.sync_media_labels();
         self.select_audio(0);
     }
 
     // 0 为自动，其余选项对应音轨
-    pub(super) fn select_audio(&mut self, label: i32) {
-        let index = if label == 0 {
-            let Some(index) = self.media.audio_tracks.iter().position(|track| {
-                track.production_type == 2
-                    && track.lang.to_lowercase().starts_with(target_language())
-            }) else {
-                crate::diagnostics::write(format_args!("[音轨] 无 AI 翻译音轨，保持原声"));
+    pub(in crate::app) fn select_audio(&mut self, label: i32) {
+        let (index, track, bvid, cid) = {
+            let Some(vod) = self.playback.session.vod_mut() else {
                 return;
             };
-            index
-        } else {
-            (label - 1) as usize
-        };
-        let Some(track) = self.media.audio_tracks.get(index).cloned() else {
-            return;
-        };
-        let Some(info) = self.current_play.as_ref() else {
-            return;
+            let index = if label == 0 {
+                let Some(index) = vod.media.audio_tracks.iter().position(|track| {
+                    track.production_type == 2
+                        && track.lang.to_lowercase().starts_with(target_language())
+                }) else {
+                    crate::diagnostics::write(format_args!("[音轨] 无 AI 翻译音轨，保持原声"));
+                    return;
+                };
+                index
+            } else {
+                (label - 1) as usize
+            };
+            let Some(track) = vod.media.audio_tracks.get(index).cloned() else {
+                return;
+            };
+            vod.media.audio_selected = index as i32 + 1;
+            (index, track, vod.info.bvid.clone(), vod.info.cid)
         };
         let selected = index as i32 + 1;
         self.ui
@@ -229,16 +279,16 @@ impl App {
             "[音轨] 切换到 {} ({})",
             track.title, track.lang
         ));
-        let bvid = info.bvid.clone();
-        let cid = info.cid;
-        let cdn = self.settings.cdn.clone();
-        let cookies = self.cookies.clone();
-        let request = self.play_request;
-        let tx = self.tx.clone();
-        std::thread::spawn(move || {
-            let result = api::audio::stream_urls(&bvid, cid, &cdn, cookies.as_deref(), &track);
-            let _ = tx.send(Msg::AudioSwitched(request, selected, result));
-        });
+        tasks::playback::load_audio_stream(
+            bvid,
+            cid,
+            self.settings.cdn.clone(),
+            self.account.cookies.clone(),
+            track,
+            self.playback.request,
+            selected,
+            self.tx.clone(),
+        );
     }
 
     // 替换播放地址，保留进度、暂停状态与倍速
@@ -248,9 +298,13 @@ impl App {
         index: i32,
         result: Result<api::Streams, String>,
     ) {
-        if request != self.play_request
-            || self.page != Page::Player
-            || index != self.ui.global::<crate::Player>().get_audio_selected()
+        if request != self.playback.request || self.nav.page != Page::Player {
+            return;
+        }
+        if self
+            .playback
+            .session.vod()
+            .is_none_or(|vod| index != vod.media.audio_selected)
         {
             return;
         }
@@ -258,47 +312,50 @@ impl App {
             Ok(streams) => streams,
             Err(error) => {
                 crate::diagnostics::write(format_args!("[音轨] 切换失败: {error}"));
-                self.status = error;
+                self.status.text = error;
                 return;
             }
         };
-        let Some(info) = self.current_play.as_mut() else {
+        let Some(vod) = self.playback.session.vod_mut() else {
             return;
         };
         crate::diagnostics::write(format_args!(
             "[音轨] 切换成功 画质={}",
             streams.tech.quality
         ));
-        info.video_url = streams.video_url;
-        info.audio_url = streams.audio_url;
+        vod.info.video_url = streams.video_url;
+        vod.info.audio_url = streams.audio_url;
         if streams.duration > 0.0 {
-            info.duration = streams.duration;
+            vod.info.duration = streams.duration;
         }
-        info.tech = streams.tech;
-        let state = if let Some(mut player) = self.player.take() {
+        vod.info.tech = streams.tech;
+        let state = if let Some(mut player) = self.playback.player.take() {
             let state = player::PlaybackState {
-                position: player.position(self.frames_in_seg),
+                position: player.position(self.playback.frames_in_seg),
                 paused: player.paused,
                 rate: player.rate,
                 finished: player.finished,
             };
-            self.gen = self.gen.max(player.gen);
+            self.playback.gen = self.playback.gen.max(player.gen);
             player.stop();
             state
         } else {
             player::PlaybackState::default()
         };
-        self.gen += 1;
-        self.frames_in_seg = 0;
-        self.player = Some(player::Player::start(
-            info,
-            self.cookies.clone().unwrap_or_default(),
-            self.gen,
+        self.playback.gen += 1;
+        self.playback.frames_in_seg = 0;
+        let info_ref = &self.playback.session.vod().unwrap().info;
+        self.playback.player = Some(player::Player::start(
+            info_ref,
+            self.account.cookies.clone().unwrap_or_default(),
+            self.playback.gen,
             self.tx.clone(),
             &self.settings,
             state,
         ));
+        self.playback.has_frame = false;
+        self.playback.last_frame_image = None;
         self.ui.global::<crate::Player>().set_has_frame(false);
-        self.status = crate::i18n::tr("加载中…").into();
+        self.status.text = crate::i18n::tr("加载中…").into();
     }
 }

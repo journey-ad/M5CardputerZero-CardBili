@@ -1,55 +1,141 @@
 pub mod playback;
 
-use std::sync::mpsc::Sender;
+use std::sync::{
+    atomic::{AtomicU64, Ordering},
+    mpsc::Sender,
+    Arc, Condvar, Mutex,
+};
 use std::thread;
 use std::time::Duration;
 
-use crate::{api, util, Msg};
+use crate::cache::CachePolicy;
+use crate::model::{CoverSource, FeedSource};
+use crate::{api, Msg};
+
+/// 后台批量任务的代际取消令牌
+#[derive(Clone)]
+pub struct CancelToken {
+    counter: Arc<AtomicU64>,
+    expected: u64,
+}
+
+impl CancelToken {
+    pub fn new(counter: Arc<AtomicU64>, expected: u64) -> Self {
+        Self { counter, expected }
+    }
+
+    pub fn is_cancelled(&self) -> bool {
+        self.counter.load(Ordering::Relaxed) != self.expected
+    }
+}
+
+/// 生成并推进取消令牌的代际源
+#[derive(Clone, Default)]
+pub struct CancelSource {
+    counter: Arc<AtomicU64>,
+}
+
+impl CancelSource {
+    pub fn token(&self) -> CancelToken {
+        CancelToken::new(Arc::clone(&self.counter), self.counter.load(Ordering::Relaxed))
+    }
+
+    pub fn next(&self) -> (u64, CancelToken) {
+        let next = self.counter.fetch_add(1, Ordering::Relaxed) + 1;
+        (next, CancelToken::new(Arc::clone(&self.counter), next))
+    }
+
+    pub fn cancel(&self) {
+        self.counter.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+const MAX_IMAGE_WORKERS: usize = 2;
+static IMAGE_SLOTS: (Mutex<usize>, Condvar) = (Mutex::new(0), Condvar::new());
+
+struct ImageWorkerPermit;
+
+impl Drop for ImageWorkerPermit {
+    fn drop(&mut self) {
+        let (lock, condvar) = &IMAGE_SLOTS;
+        let mut active = lock.lock().unwrap_or_else(|e| e.into_inner());
+        *active = active.saturating_sub(1);
+        condvar.notify_one();
+    }
+}
+
+fn acquire_image_slot(cancel: &CancelToken) -> Option<ImageWorkerPermit> {
+    let (lock, condvar) = &IMAGE_SLOTS;
+    let mut active = lock.lock().unwrap_or_else(|e| e.into_inner());
+    while *active >= MAX_IMAGE_WORKERS {
+        if cancel.is_cancelled() {
+            return None;
+        }
+        let (next, _) = condvar
+            .wait_timeout(active, Duration::from_millis(50))
+            .unwrap_or_else(|e| e.into_inner());
+        active = next;
+    }
+    if cancel.is_cancelled() {
+        return None;
+    }
+    *active += 1;
+    Some(ImageWorkerPermit)
+}
 
 // 先发布缓存，再发布最新数据；刷新失败时保留已展示的缓存
 fn cached_then_refresh<T>(
     force: bool,
-    fetch: impl Fn() -> Result<T, String>,
+    fetch: impl Fn(CachePolicy) -> Result<T, String>,
     publish: impl Fn(Result<T, String>),
 ) {
     let mut showed = false;
     if !force {
-        crate::cache::set_cached_only(true);
-        let cached = fetch();
-        crate::cache::set_cached_only(false);
-        if let Ok(value) = cached {
+        if let Ok(value) = fetch(CachePolicy::CachedOnly) {
             publish(Ok(value));
             showed = true;
         }
     }
-    crate::cache::set_force(true);
-    let fresh = fetch();
+    let fresh = fetch(CachePolicy::ForceRefresh);
     if fresh.is_ok() || !showed {
         publish(fresh);
     }
 }
 
-pub fn load_list(tab: usize, cookies: Option<String>, tx: Sender<Msg>, force: bool) {
-    if tab == 2 {
-        load_dynamic(0, String::new(), cookies, tx, force);
+pub fn load_list(
+    source: FeedSource,
+    request: u64,
+    cookies: Option<String>,
+    tx: Sender<Msg>,
+    force: bool,
+) {
+    if source == FeedSource::Dynamic {
+        load_dynamic(request, String::new(), cookies, tx, force);
         return;
     }
     thread::spawn(move || {
         cached_then_refresh(
             force,
-            || match tab {
-                0 => api::rcmd(cookies.as_deref(), 1),
-                1 => api::popular(cookies.as_deref(), 1),
+            |policy| match source {
+                FeedSource::Recommended => api::rcmd(cookies.as_deref(), 1, policy),
+                FeedSource::Popular => api::popular(cookies.as_deref(), 1, policy),
                 _ => Err(crate::i18n::tr("未知视频列表").into()),
             },
             |result| {
                 let message = match result {
-                    Ok(items) => Msg::ListLoaded(tab, items),
-                    Err(error) => Msg::Err(tab, error),
+                    Ok(items) => Msg::ListLoaded(source, request, items),
+                    Err(error) => Msg::ListError(source, request, error),
                 };
                 let _ = tx.send(message);
             },
         );
+    });
+}
+
+pub fn load_live_areas(request: u64, tx: Sender<Msg>) {
+    thread::spawn(move || {
+        let result = api::live::areas(CachePolicy::ForceRefresh);
+        let _ = tx.send(Msg::LiveAreas(request, result));
     });
 }
 
@@ -64,7 +150,7 @@ pub fn load_live_list(
     thread::spawn(move || {
         cached_then_refresh(
             force || page > 1,
-            || api::live::list(page, &area, cookies.as_deref()),
+            |policy| api::live::list(page, &area, cookies.as_deref(), policy),
             |result| {
                 let _ = tx.send(Msg::LiveList(request, page, result));
             },
@@ -72,35 +158,45 @@ pub fn load_live_list(
     });
 }
 
-pub fn fetch_account(cookies: Option<String>, tx: Sender<Msg>, force: bool) {
+pub fn fetch_account(request: u64, cookies: Option<String>, tx: Sender<Msg>, force: bool) {
     thread::spawn(move || {
         cached_then_refresh(
             force,
-            || api::account(cookies.as_deref()),
+            |policy| api::account(cookies.as_deref(), policy),
             |result| {
-                let message = match result {
-                    Ok(account) => {
-                        let avatar = crate::cache::avatar(&account.face);
-                        Msg::Acct(account, avatar)
-                    }
-                    Err(error) => Msg::Err(9, error),
-                };
-                let _ = tx.send(message);
+                let payload = result.map(|account| {
+                    let avatar = crate::cache::avatar(&account.face);
+                    (account, avatar)
+                });
+                let _ = tx.send(Msg::Account(request, payload));
             },
         );
     });
 }
 
-pub fn spawn_covers(tab: usize, items: Vec<crate::model::Item>, tx: Sender<Msg>) {
+pub fn spawn_covers(
+    target: CoverSource,
+    request: u64,
+    items: Vec<crate::model::Item>,
+    cancel: CancelToken,
+    tx: Sender<Msg>,
+) {
     thread::spawn(move || {
+        let Some(_permit) = acquire_image_slot(&cancel) else {
+            return;
+        };
         for it in &items {
+            if cancel.is_cancelled() {
+                break;
+            }
             if it.pic.is_empty() {
                 continue;
             }
-            if let Some((w, h, raw)) = util::fetch_cover(&it.pic) {
-                if tx
-                    .send(Msg::Cover(tab, it.bvid.clone(), w, h, raw))
-                    .is_err()
+            if let Some(pixels) = crate::cache::cover(&it.pic) {
+                if cancel.is_cancelled()
+                    || tx
+                        .send(Msg::Cover(target, request, it.bvid.clone(), pixels))
+                        .is_err()
                 {
                     break;
                 }
@@ -109,21 +205,24 @@ pub fn spawn_covers(tab: usize, items: Vec<crate::model::Item>, tx: Sender<Msg>)
     });
 }
 
-pub fn load_more(tab: usize, page: u32, cookies: Option<String>, tx: Sender<Msg>) {
+pub fn load_more(
+    source: FeedSource,
+    request: u64,
+    page: u32,
+    cookies: Option<String>,
+    tx: Sender<Msg>,
+) {
     thread::spawn(move || {
-        let res = match tab {
-            0 => api::rcmd(cookies.as_deref(), page),
-            1 => api::popular(cookies.as_deref(), page),
+        let res = match source {
+            FeedSource::Recommended => api::rcmd(cookies.as_deref(), page, CachePolicy::Standard),
+            FeedSource::Popular => api::popular(cookies.as_deref(), page, CachePolicy::Standard),
             _ => Ok(Vec::new()),
         };
-        match res {
-            Ok(items) => {
-                let _ = tx.send(Msg::ListMore(tab, items));
-            }
-            Err(e) => {
-                let _ = tx.send(Msg::Err(tab, e));
-            }
-        }
+        let message = match res {
+            Ok(items) => Msg::ListMore(source, request, items),
+            Err(error) => Msg::ListError(source, request, error),
+        };
+        let _ = tx.send(message);
     });
 }
 
@@ -140,8 +239,12 @@ pub fn start_play(
         "[播放] 获取播放信息 request={request} bvid={bvid} cid={cid:?}"
     ));
     thread::spawn(move || {
-        crate::cache::set_force(force);
-        let result = api::play_info(&bvid, cid, cookies.as_deref(), &cdn);
+        let policy = if force {
+            CachePolicy::ForceRefresh
+        } else {
+            CachePolicy::Standard
+        };
+        let result = api::play_info(&bvid, cid, cookies.as_deref(), &cdn, policy);
         let _ = tx.send(Msg::PlayReady(request, result));
     });
 }
@@ -162,27 +265,26 @@ pub fn load_collection(
 ) {
     thread::spawn(move || {
         if let crate::model::VideoSource::Related(bvid) = &source {
-            crate::cache::set_force(true);
-            let result = api::related_videos(bvid, cookies.as_deref());
+            let result = api::related_videos(bvid, cookies.as_deref(), CachePolicy::ForceRefresh);
             let _ = tx.send(Msg::Collection(request, page, result));
             return;
         }
         cached_then_refresh(
             page > 1,
-            || match &source {
+            |policy| match &source {
                 crate::model::VideoSource::Author(owner) => {
-                    api::uploader_videos(&owner.mid, page, cookies.as_deref())
+                    api::uploader_videos(&owner.mid, page, cookies.as_deref(), policy)
                 }
                 crate::model::VideoSource::Favorites(folder) => cookies
                     .as_deref()
                     .ok_or_else(|| crate::i18n::tr("未登录，请先登录").to_string())
-                    .and_then(|cookies| api::favorites::videos(folder.id, page, cookies)),
+                    .and_then(|cookies| api::favorites::videos(folder.id, page, cookies, policy)),
                 crate::model::VideoSource::WatchLater => cookies
                     .as_deref()
                     .ok_or_else(|| crate::i18n::tr("未登录，请先登录").to_string())
-                    .and_then(api::watch_later),
+                    .and_then(|cookies| api::watch_later(cookies, policy)),
                 crate::model::VideoSource::Related(bvid) => {
-                    api::related_videos(bvid, cookies.as_deref())
+                    api::related_videos(bvid, cookies.as_deref(), policy)
                 }
             },
             |result| {
@@ -196,7 +298,7 @@ pub fn load_author_profile(mid: String, cookies: Option<String>, request: u64, t
     thread::spawn(move || {
         cached_then_refresh(
             false,
-            || api::author_profile(&mid, cookies.as_deref()),
+            |policy| api::author_profile(&mid, cookies.as_deref(), policy),
             |result| {
                 let result = result.map(|profile| {
                     let avatar = crate::cache::avatar(&profile.face);
@@ -219,27 +321,22 @@ pub fn start_danmaku(cid: i64, cookies: Option<String>, gen: u64, tx: Sender<Msg
 
 pub fn start_detail(bvid: String, cookies: Option<String>, request: u64, tx: Sender<Msg>) {
     thread::spawn(move || {
-        let build = |d: crate::model::Detail| -> (crate::model::Detail, u32, u32, Vec<u8>) {
-            let mut w = 0u32;
-            let mut h = 0u32;
-            let mut raw = Vec::new();
-            if !d.pic.is_empty() {
-                if let Some((cw, ch, cr)) = util::fetch_cover(&d.pic) {
-                    w = cw;
-                    h = ch;
-                    raw = cr;
-                }
-            }
-            (d, w, h, raw)
+        let build = |d: crate::model::Detail| -> (crate::model::Detail, crate::cache::Pixels) {
+            let pixels = if d.pic.is_empty() {
+                (0, 0, Vec::new())
+            } else {
+                crate::cache::cover(&d.pic).unwrap_or((0, 0, Vec::new()))
+            };
+            (d, pixels)
         };
         cached_then_refresh(
             false,
-            || api::video_detail(&bvid, cookies.as_deref()),
+            |policy| api::video_detail(&bvid, cookies.as_deref(), policy),
             |result| {
                 let message = match result {
                     Ok(detail) => {
-                        let (detail, w, h, raw) = build(detail);
-                        Msg::Detail(request, detail, w, h, raw)
+                        let (detail, pixels) = build(detail);
+                        Msg::DetailLoaded(request, detail, pixels)
                     }
                     Err(error) => Msg::DetailError(request, error),
                 };
@@ -263,7 +360,10 @@ pub fn start_login(request: u64, tx: Sender<Msg>) {
         let expires = std::time::Instant::now() + Duration::from_secs(180);
         loop {
             if std::time::Instant::now() >= expires {
-                let _ = tx.send(Msg::QrStatus(request, crate::i18n::tr("二维码已过期，请刷新").into()));
+                let _ = tx.send(Msg::QrStatus(
+                    request,
+                    crate::i18n::tr("二维码已过期，请刷新").into(),
+                ));
                 break;
             }
             match api::auth::qr_poll(&key, &client) {
@@ -272,11 +372,17 @@ pub fn start_login(request: u64, tx: Sender<Msg>) {
                     break;
                 }
                 api::auth::Poll::Scanned => {
-                    let _ = tx.send(Msg::QrStatus(request, crate::i18n::tr("已扫码，请在手机上确认").into()));
+                    let _ = tx.send(Msg::QrStatus(
+                        request,
+                        crate::i18n::tr("已扫码，请在手机上确认").into(),
+                    ));
                 }
                 api::auth::Poll::Pending => {}
                 api::auth::Poll::Expired => {
-                    let _ = tx.send(Msg::QrStatus(request, crate::i18n::tr("二维码已过期，请刷新").into()));
+                    let _ = tx.send(Msg::QrStatus(
+                        request,
+                        crate::i18n::tr("二维码已过期，请刷新").into(),
+                    ));
                     break;
                 }
                 api::auth::Poll::Err(e) => {
@@ -299,11 +405,11 @@ pub fn load_dynamic(
     thread::spawn(move || {
         cached_then_refresh(
             force || !offset.is_empty(),
-            || {
+            |policy| {
                 cookies
                     .as_deref()
                     .ok_or_else(|| crate::i18n::tr("未登录，请先登录").to_string())
-                    .and_then(|cookies| api::dynamic(cookies, &offset))
+                    .and_then(|cookies| api::dynamic(cookies, &offset, policy))
             },
             |result| {
                 let _ = tx.send(Msg::Dynamic(request, offset.clone(), result));
@@ -314,7 +420,7 @@ pub fn load_dynamic(
 
 pub fn load_following_tags(cookies: String, request: u64, tx: Sender<Msg>) {
     thread::spawn(move || {
-        let result = api::following_tags(&cookies);
+        let result = api::following_tags(&cookies, CachePolicy::Standard);
         let _ = tx.send(Msg::FollowingTags(request, result));
     });
 }
@@ -329,7 +435,7 @@ pub fn load_following_group(
     thread::spawn(move || {
         cached_then_refresh(
             page > 1,
-            || api::tag_followings(tagid, page, &cookies),
+            |policy| api::tag_followings(tagid, page, &cookies, policy),
             |result| {
                 let _ = tx.send(Msg::FollowingGroup(request, tagid, page, result));
             },
@@ -347,7 +453,7 @@ pub fn load_all_followings(
     thread::spawn(move || {
         cached_then_refresh(
             page > 1,
-            || api::followings(&mid, page, &cookies),
+            |policy| api::followings(&mid, page, &cookies, policy),
             |result| {
                 let _ = tx.send(Msg::FollowingGroup(
                     request,
@@ -360,13 +466,25 @@ pub fn load_all_followings(
     });
 }
 
-pub fn load_following_avatars(users: Vec<crate::model::Following>, request: u64, tx: Sender<Msg>) {
+pub fn load_following_avatars(
+    users: Vec<crate::model::Following>,
+    request: u64,
+    cancel: CancelToken,
+    tx: Sender<Msg>,
+) {
     thread::spawn(move || {
+        let Some(_permit) = acquire_image_slot(&cancel) else {
+            return;
+        };
         for user in users {
+            if cancel.is_cancelled() {
+                break;
+            }
             if let Some(avatar) = crate::cache::avatar(&user.face) {
-                if tx
-                    .send(Msg::FollowingAvatar(request, user.owner.mid, avatar))
-                    .is_err()
+                if cancel.is_cancelled()
+                    || tx
+                        .send(Msg::FollowingAvatar(request, user.owner.mid, avatar))
+                        .is_err()
                 {
                     break;
                 }
@@ -379,7 +497,7 @@ pub fn load_favorites(mid: String, cookies: String, request: u64, force: bool, t
     thread::spawn(move || {
         cached_then_refresh(
             force,
-            || api::favorites::folders(&mid, &cookies),
+            |policy| api::favorites::folders(&mid, &cookies, policy),
             |result| {
                 let _ = tx.send(Msg::Favorites(request, result));
             },
@@ -397,11 +515,11 @@ pub fn load_history(
     thread::spawn(move || {
         cached_then_refresh(
             force || cursor.is_some(),
-            || {
+            |policy| {
                 cookies
                     .as_deref()
                     .ok_or_else(|| crate::i18n::tr("未登录，请先登录").to_string())
-                    .and_then(|cookies| api::history(cookies, cursor.as_ref()))
+                    .and_then(|cookies| api::history(cookies, cursor.as_ref(), policy))
             },
             |result| {
                 let _ = tx.send(Msg::History(request, cursor.is_none(), result));
@@ -413,14 +531,22 @@ pub fn load_history(
 pub fn load_favorite_covers(
     folders: Vec<crate::model::FavoriteFolder>,
     request: u64,
+    cancel: CancelToken,
     tx: Sender<Msg>,
 ) {
     thread::spawn(move || {
+        let Some(_permit) = acquire_image_slot(&cancel) else {
+            return;
+        };
         for folder in folders {
+            if cancel.is_cancelled() {
+                break;
+            }
             if let Some(image) = crate::cache::avatar(&folder.cover) {
-                if tx
-                    .send(Msg::FavoriteCover(request, folder.id, image))
-                    .is_err()
+                if cancel.is_cancelled()
+                    || tx
+                        .send(Msg::FavoriteCover(request, folder.id, image))
+                        .is_err()
                 {
                     break;
                 }
@@ -439,5 +565,63 @@ pub fn send_composition(
     thread::spawn(move || {
         let result = api::posting::send(&target, &text, &cookies);
         let _ = tx.send(Msg::CompositionSent(request, result));
+    });
+}
+
+pub fn fetch_cache_usage(request: u64, tx: Sender<Msg>) {
+    thread::spawn(move || {
+        let result = crate::cache::usage().map_err(|error| error.to_string());
+        let _ = tx.send(Msg::CacheUsage(request, result));
+    });
+}
+
+pub fn clear_cache(request: u64, tx: Sender<Msg>) {
+    thread::spawn(move || {
+        let result = crate::cache::clear().map_err(|error| error.to_string());
+        let _ = tx.send(Msg::CacheCleared(request, result));
+    });
+}
+
+pub fn probe_cdn(request: u64, cancel: CancelToken, cookies: Option<String>, tx: Sender<Msg>) {
+    thread::spawn(move || {
+        // 与 PiliPlus 使用同一测速样本
+        let sample = api::play_urls(
+            "BV1fK4y1t7hj",
+            196018899,
+            cookies.as_deref(),
+            CachePolicy::Standard,
+        )
+        .and_then(|value| {
+            value["data"]["dash"]["video"]
+                .as_array()
+                .and_then(|streams| streams.first())
+                .cloned()
+                .ok_or_else(|| crate::i18n::tr("未获取到测速视频").into())
+        });
+        if let Err(error) = &sample {
+            crate::diagnostics::write(format_args!("[CDN] 测速样本获取失败: {error}"));
+        }
+        for (index, cdn) in crate::cdn::OPTIONS.iter().enumerate() {
+            if cancel.is_cancelled() {
+                return;
+            }
+            let _ = tx.send(Msg::CdnSpeed(
+                request,
+                index,
+                crate::i18n::tr("测速中…").into(),
+            ));
+            let text = match &sample {
+                Ok(stream) => cdn.measure(stream),
+                Err(_) => crate::i18n::tr("样本加载失败，按 R 重试").into(),
+            };
+            if tx.send(Msg::CdnSpeed(request, index, text)).is_err() {
+                return;
+            }
+        }
+        let _ = tx.send(Msg::CdnSpeed(
+            request,
+            crate::cdn::OPTIONS.len(),
+            String::new(),
+        ));
     });
 }

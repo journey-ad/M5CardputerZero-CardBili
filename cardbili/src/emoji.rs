@@ -377,5 +377,21 @@ pub(crate) fn install(ui: &AppWindow) {
     });
 }
 
+/// 估算单行文字宽度，ASCII 按字号的 0.55 倍计算，表情含字距占 14px，其余字符按字号计算
+pub(crate) fn estimate_width(text: &str, font_size: f64) -> f64 {
+    tokens(text)
+        .map(|token| match token {
+            Token::Emoji(_) => f64::from(ADVANCE),
+            Token::Character(character) => {
+                if character.is_ascii() {
+                    font_size * 0.55
+                } else {
+                    font_size
+                }
+            }
+        })
+        .sum()
+}
+
 #[cfg(test)]
 mod tests;

@@ -4,35 +4,40 @@ mod cache;
 mod cdn;
 mod collection;
 mod comments;
-mod compose;
 mod components;
+mod compose;
 mod confirmation;
 mod detail;
 mod favorites;
 mod following;
 mod history;
 mod home;
+pub(crate) mod image;
 mod input;
+mod launch;
 mod login;
 mod messages;
 mod navigation;
+mod overlays;
 mod platform;
 mod playback;
 mod scroll;
 mod sections;
 mod state;
+mod tick;
 mod view;
 
+use crate::model::{CoverSource, FeedSource};
 use crate::player::{HEIGHT, WIDTH};
 use crate::settings::Settings;
 use crate::{
-    danmaku, menu, model, player, tasks, util, AppWindow, Cmt, HomeTab, MenuPosition, Msg, Page,
+    danmaku, menu, model, player, tasks, AppWindow, Cmt, HomeTab, MenuPosition, Msg, Page,
     VideoLayout, VideoRow,
 };
 use collection::CollectionState;
 use components::*;
-use detail::DetailDisplay;
-use detail::{show_detail, show_detail_loading, sync_thumb};
+use detail::{show_detail, show_detail_loading, sync_thumb, DetailDisplay};
+use input::{InputEvent, UiAction};
 use navigation::BackTarget;
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 use state::App;
@@ -59,25 +64,25 @@ fn refresh_tab_label_max_width(ui: &crate::AppWindow) {
 // 切换界面语言并刷新页签标签宽度
 pub(crate) fn set_language(ui: &crate::AppWindow, language: crate::i18n::Language) {
     crate::i18n::set(language);
-    ui.global::<crate::I18n>()
-        .set_lang(if language == crate::i18n::Language::Zh { 0 } else { 1 });
+    ui.global::<crate::I18n>().set_lang(language.index());
     refresh_tab_label_max_width(ui);
 }
 
 pub fn run(settings: Settings) {
     crate::cache::init();
     let (tx, rx) = mpsc::channel();
-    let (ktx, krx) = mpsc::channel();
-    let mut display = platform::Display::new(ktx.clone());
+    let (input_tx, input_rx) = mpsc::channel();
+    let mut display = platform::Display::new(input_tx.clone());
     let ui = AppWindow::new().expect("ui");
     {
         let i18n = ui.global::<crate::I18n>();
         i18n.on_lookup(|text: slint::SharedString| crate::i18n::tr(text.as_str()).into());
     }
     set_language(&ui, crate::i18n::current());
+    crate::title_i18n::install_notifier(tx.clone());
     crate::title_i18n::set_provider(settings.translate_provider);
     ui.show().expect("show");
-    connect_ui(&ui, tx.clone(), ktx);
+    connect_ui(&ui, tx.clone(), input_tx);
     let mut app = App::new(ui, tx, settings);
     #[cfg(feature = "desktop")]
     if !crate::diagnostics::ffmpeg_available() {
@@ -113,10 +118,9 @@ pub fn run(settings: Settings) {
             break;
         }
         app.settings_changed = false;
-        app.go_back = false;
         app.tick();
         if app.quit {
-            return;
+            break;
         }
         if let Some(message) = pending.take() {
             app.handle_message(message);
@@ -124,14 +128,18 @@ pub fn run(settings: Settings) {
         while let Ok(message) = rx.try_recv() {
             app.handle_message(message);
         }
-        display.poll_keys(&app.ui);
-        while let Ok(key) = krx.try_recv() {
-            app.handle_key(key);
+        display.poll_keys(app.emulate_bottom_bar());
+        while let Ok(event) = input_rx.try_recv() {
+            app.handle_input(event);
             if app.quit {
-                return;
+                break;
             }
         }
+        if app.quit {
+            break;
+        }
         app.navigate();
+        app.run_side_effects();
         app.sync_view();
         if !display.render() {
             break;
@@ -142,31 +150,97 @@ pub fn run(settings: Settings) {
     }
     app.close_cdn();
     app.report_history(true, false);
-    if let Some(mut player) = app.player.take() {
+    if let Some(mut player) = app.playback.player.take() {
         player.stop();
     }
-    app.history.flush();
+    app.playback.history_reporter.flush();
 }
 
-fn connect_ui(ui: &AppWindow, tx: mpsc::Sender<Msg>, ktx: mpsc::Sender<String>) {
-    let area_keys = ktx.clone();
-    ui.global::<crate::LiveAreas>().on_key(move |key| {
-        let _ = area_keys.send(key.to_string());
-    });
-    let voice_keys = ktx.clone();
-    ui.global::<crate::VoiceInput>().on_key(move |key| {
-        let _ = voice_keys.send(key.to_string());
-    });
-    let settings_keys = ktx.clone();
-    ui.global::<crate::SettingsChoice>().on_key(move |key| {
-        let _ = settings_keys.send(key.to_string());
-    });
-    ui.global::<crate::Player>().on_key(move |key| {
-        let _ = ktx.send(key.to_string());
-    });
-    let confirm_tx = tx.clone();
+fn connect_ui(ui: &AppWindow, tx: mpsc::Sender<Msg>, input_tx: mpsc::Sender<InputEvent>) {
+    let send = |tx: &mpsc::Sender<InputEvent>, action: UiAction| {
+        let _ = tx.send(InputEvent::Ui(action));
+    };
+
+    {
+        let area_select = input_tx.clone();
+        let area_close = input_tx.clone();
+        let areas = ui.global::<crate::LiveAreas>();
+        areas.on_select(move |index| {
+            if let Ok(index) = usize::try_from(index) {
+                send(&area_select, UiAction::LiveAreaSelect(index));
+            }
+        });
+        areas.on_close(move || send(&area_close, UiAction::LiveAreaClose));
+    }
+
+    {
+        let voice_rec = input_tx.clone();
+        let voice_send = input_tx.clone();
+        let voice_cancel = input_tx.clone();
+        let voice = ui.global::<crate::VoiceInput>();
+        voice.on_recognize(move |pressed| send(&voice_rec, UiAction::VoiceRecognize(pressed)));
+        voice.on_send(move || send(&voice_send, UiAction::VoiceSend));
+        voice.on_cancel(move || send(&voice_cancel, UiAction::VoiceCancel));
+    }
+
+    {
+        let choice_step = input_tx.clone();
+        let choice_choose = input_tx.clone();
+        let choice_confirm = input_tx.clone();
+        let choice_cancel = input_tx.clone();
+        let choice = ui.global::<crate::SettingsChoice>();
+        choice.on_step(move |step| send(&choice_step, UiAction::SettingsChoiceStep(step)));
+        choice.on_choose(move |index| send(&choice_choose, UiAction::SettingsChoiceChoose(index)));
+        choice.on_confirm(move || send(&choice_confirm, UiAction::SettingsChoiceConfirm));
+        choice.on_cancel(move || send(&choice_cancel, UiAction::SettingsChoiceCancel));
+    }
+
+    {
+        let sc_close = input_tx.clone();
+        let sc_scroll = input_tx.clone();
+        let sc = ui.global::<crate::SuperChat>();
+        sc.on_close(move || send(&sc_close, UiAction::SuperChatClose));
+        sc.on_scroll_by(move |delta| send(&sc_scroll, UiAction::SuperChatScroll(delta)));
+    }
+
+    {
+        let p_toggle = input_tx.clone();
+        let p_refresh = input_tx.clone();
+        let p_sections = input_tx.clone();
+        let p_like_down = input_tx.clone();
+        let p_like_up = input_tx.clone();
+        let p_sub = input_tx.clone();
+        let p_sc = input_tx.clone();
+        let p_dm_down = input_tx.clone();
+        let p_dm_up = input_tx.clone();
+        let p_menu_toggle = input_tx.clone();
+        let p_menu_close = input_tx.clone();
+        let p_menu_act = input_tx.clone();
+        let p_track = input_tx;
+        let player = ui.global::<crate::Player>();
+        player.on_toggle_play(move || send(&p_toggle, UiAction::PlayerTogglePlay));
+        player.on_refresh(move || send(&p_refresh, UiAction::PlayerRefreshLive));
+        player.on_open_sections(move || send(&p_sections, UiAction::PlayerOpenSections));
+        player.on_like_press(move || send(&p_like_down, UiAction::PlayerLikePress));
+        player.on_like_release(move |cancel| {
+            send(&p_like_up, UiAction::PlayerLikeRelease { cancel })
+        });
+        player.on_toggle_subtitle(move || send(&p_sub, UiAction::PlayerToggleSubtitle));
+        player.on_open_super_chat(move || send(&p_sc, UiAction::PlayerOpenSuperChat));
+        player.on_danmaku_press(move || send(&p_dm_down, UiAction::PlayerDanmakuPress));
+        player.on_danmaku_release(move |cancel| {
+            send(&p_dm_up, UiAction::PlayerDanmakuRelease { cancel })
+        });
+        player.on_toggle_menu(move || send(&p_menu_toggle, UiAction::PlayerToggleMenu));
+        player.on_close_menu(move || send(&p_menu_close, UiAction::PlayerCloseMenu));
+        player.on_menu_action(move |action| send(&p_menu_act, UiAction::PlayerMenu(action)));
+        player.on_select_track(move |kind, index| {
+            send(&p_track, UiAction::PlayerSelectTrack(kind, index))
+        });
+    }
+
     ui.global::<crate::Confirm>().on_result(move |accepted| {
-        let _ = confirm_tx.send(Msg::Confirmed(accepted));
+        let _ = tx.send(Msg::Confirmed(accepted));
     });
 }
 

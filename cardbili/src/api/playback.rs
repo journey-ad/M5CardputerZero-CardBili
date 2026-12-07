@@ -1,4 +1,4 @@
-use super::{api_err, cache, net};
+use super::{api_err, cache, net, CachePolicy};
 use crate::model::{Comment, CommentEmote, CommentPage, ReactionResult, VideoAction};
 
 pub fn liked(bvid: &str, cookies: &str) -> Result<bool, String> {
@@ -131,9 +131,14 @@ pub(super) fn comments_url(aid: i64, page: u32) -> String {
     )
 }
 
-pub fn comments(aid: i64, page: u32, cookies: Option<&str>) -> Result<CommentPage, String> {
+pub fn comments(
+    aid: i64,
+    page: u32,
+    cookies: Option<&str>,
+    policy: CachePolicy,
+) -> Result<CommentPage, String> {
     let url = comments_url(aid, page);
-    let value = cache::api_json(&url, cookies, cache::TTL_REPLY)?;
+    let value = cache::api_json(&url, cookies, cache::TTL_REPLY, policy)?;
     if value["code"].as_i64() != Some(0) {
         return Err(api_err(crate::i18n::tr("评论"), &value));
     }

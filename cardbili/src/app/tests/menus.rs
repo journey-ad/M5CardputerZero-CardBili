@@ -1,31 +1,32 @@
 use super::*;
+use super::navigation::NavCommand;
 
 #[test]
 fn synchronized_menu_tracks_login_and_help_changes() {
     let mut h = Harness::new();
     h.sync();
     assert_eq!(h.labels(), ["刷新", "登录", "播放", "详情", "说明"]);
-    h.app.cookies = Some("DedeUserID=1".into());
+    h.app.account.cookies = Some("DedeUserID=1".into());
     h.sync();
     assert_eq!(h.labels(), ["刷新", "", "播放", "详情", "说明"]);
     h.key("8");
     h.sync();
     assert_eq!(h.labels(), ["", "", "", "", "返回"]);
     h.key("8");
-    assert!(h.app.help);
+    assert!(h.app.overlays.help);
     h.key("8_UP");
     h.sync();
-    assert!(!h.app.help);
+    assert!(!h.app.overlays.help);
     assert_eq!(h.labels()[4], "说明");
 }
 
 #[test]
 fn overlays_replace_background_menu_and_restore_it_on_close() {
     let mut h = Harness::new();
-    h.app.ui.global::<crate::Cdn>().set_open(true);
+    h.app.overlays.cdn.open = true;
     h.sync();
     assert_eq!(h.labels(), ["测速", "选择", "", "", "返回"]);
-    h.app.ui.global::<crate::LiveAreas>().set_open(true);
+    h.app.overlays.live_areas.open = true;
     h.sync();
     assert_eq!(h.labels(), ["刷新", "选择", "", "", "返回"]);
     h.key("8");
@@ -41,32 +42,33 @@ fn overlays_replace_background_menu_and_restore_it_on_close() {
 #[test]
 fn live_player_menu_tracks_super_chat_availability_and_popup() {
     let mut h = Harness::new();
-    h.app.page = Page::Player;
-    h.app.live = Some(model::LiveInfo {
+    h.app.nav.page = Page::Player;
+    h.app.playback.enter_live(model::LiveInfo {
         room_id: 42,
         ..Default::default()
     });
     h.sync();
     assert_eq!(h.labels(), ["播放", "刷新", "", "弹幕", "更多功能"]);
-    h.app.ui.global::<crate::SuperChat>().set_available(true);
+    h.app.overlays.super_chat.available = true;
     h.sync();
     assert_eq!(h.labels(), ["播放", "刷新", "醒目留言", "弹幕", "更多功能"]);
-    h.app.ui.global::<crate::SuperChat>().set_open(true);
+    h.app.overlays.super_chat.open = true;
     h.sync();
     assert_eq!(h.labels(), ["", "", "", "", "返回"]);
     h.key("8");
+    h.sync();
     assert!(!h.app.ui.global::<crate::SuperChat>().get_open());
-    assert!(!h.app.go_back);
+    assert!(!matches!(h.app.nav.pending, Some(NavCommand::Back)));
 }
 
 #[test]
 fn player_more_menu_opens_stats_for_live_and_video() {
     for live in [false, true] {
         let mut h = Harness::new();
-        h.app.page = Page::Player;
+        h.app.nav.page = Page::Player;
         h.app.ui.global::<crate::Player>().set_live(live);
         if live {
-            h.app.live = Some(model::LiveInfo {
+            h.app.playback.enter_live(model::LiveInfo {
                 room_id: 42,
                 tech: model::TechStats {
                     quality: "1280×720".into(),
@@ -78,7 +80,7 @@ fn player_more_menu_opens_stats_for_live_and_video() {
                 ..Default::default()
             });
         } else {
-            h.app.current_play = Some(model::PlayInfo {
+            h.app.playback.enter_vod(model::PlayInfo {
                 bvid: "BV-test".into(),
                 cid: 42,
                 ..Default::default()
@@ -89,25 +91,30 @@ fn player_more_menu_opens_stats_for_live_and_video() {
             .global::<crate::Player>()
             .set_controls_visible(false);
         h.key("8");
+        h.sync();
         assert!(h.app.ui.global::<crate::Player>().get_menu_open());
         if !live {
             let items = h.app.ui.global::<crate::Player>().get_menu_items();
-            assert_eq!(items.row_data(0).unwrap().action, "coin");
-            assert_eq!(items.row_data(1).unwrap().action, "favorite");
+            assert_eq!(items.row_data(0).unwrap().action, crate::PlayerMenuAction::Coin);
+            assert_eq!(items.row_data(1).unwrap().action, crate::PlayerMenuAction::Favorite);
         }
         h.key("UP");
+        h.sync();
         assert_eq!(
             h.app.ui.global::<crate::Player>().get_menu_index(),
             h.app.ui.global::<crate::Player>().get_menu_items().row_count() as i32 - 1
         );
         h.key("DOWN");
+        h.sync();
         assert_eq!(h.app.ui.global::<crate::Player>().get_menu_index(), 0);
         h.key("UP");
         h.key("ENTER");
+        h.sync();
+        assert!(h.app.overlays.player_stats);
+        assert!(h.app.overlays.player_menu.is_none());
         assert!(h.app.ui.global::<crate::Player>().get_stats_on());
         assert!(!h.app.ui.global::<crate::Player>().get_menu_open());
-        assert!(h.app.requested_live.is_none());
-        h.sync();
+        assert!(!matches!(h.app.nav.pending, Some(NavCommand::Live { .. })));
         let ui = h.app.ui.clone_strong();
         let player = ui.global::<crate::Player>();
         let lines = player.get_stat_head();
@@ -131,34 +138,36 @@ fn player_more_menu_opens_stats_for_live_and_video() {
             assert_eq!(lines.row_data(3).unwrap().value, "live.example");
         } else {
             assert_eq!(lines.row_count(), 1);
-            let tech = &mut h.app.current_play.as_mut().unwrap().tech;
+            let tech = &mut h.app.playback.session.vod_mut().unwrap().info.tech;
             tech.quality = "640×360".into();
             tech.fps = "30.00".into();
             tech.vcodec = "avc".into();
             tech.vbandwidth = 800_000;
-            h.app.stats = Default::default();
+            h.app.playback.stats = Default::default();
             h.sync();
             let lines = h.app.ui.global::<crate::Player>().get_stat_head();
             assert_eq!(lines.row_count(), 3);
             assert_eq!(lines.row_data(1).unwrap().value, "640x360@30.00");
             assert_eq!(lines.row_data(2).unwrap().value, "video/avc");
-            h.app.current_play.as_mut().unwrap().tech.abandwidth = 128_000;
-            h.app.stats = Default::default();
+            h.app.playback.session.vod_mut().unwrap().info.tech.abandwidth = 128_000;
+            h.app.playback.stats = Default::default();
             h.sync();
             let lines = h.app.ui.global::<crate::Player>().get_stat_head();
             assert_eq!(lines.row_data(3).unwrap().label, "Bitrate");
             assert_eq!(lines.row_data(3).unwrap().value, "928 Kbps");
         }
         h.key("ESC");
+        h.sync();
+        assert!(!h.app.overlays.player_stats);
         assert!(!h.app.ui.global::<crate::Player>().get_stats_on());
-        assert!(!h.app.go_back);
+        assert!(!matches!(h.app.nav.pending, Some(NavCommand::Back)));
         player.set_connection_value("retained".into());
         h.app.update_net_stats();
         assert_eq!(player.get_connection_value(), "retained");
         if live {
-            h.app.live.as_mut().unwrap().room_id = 43;
+            h.app.playback.session.live_mut().unwrap().info.room_id = 43;
         } else {
-            h.app.current_play.as_mut().unwrap().cid = 43;
+            h.app.playback.session.vod_mut().unwrap().info.cid = 43;
         }
         h.app.update_net_stats();
         assert_eq!(player.get_connection_value(), "0 Kbps");
@@ -175,8 +184,8 @@ fn live_more_and_stats_buttons_dispatch_pointer_callbacks() {
     use slint::platform::{PointerEventButton, WindowEvent};
 
     let mut h = Harness::new();
-    h.app.page = Page::Player;
-    h.app.live = Some(model::LiveInfo::default());
+    h.app.nav.page = Page::Player;
+    h.app.playback.enter_live(model::LiveInfo::default());
     h.app.ui.global::<crate::Player>().set_live(true);
     h.sync();
     for (x, y) in [(275.0, 158.0), (160.0, 85.0)] {
@@ -193,46 +202,46 @@ fn live_more_and_stats_buttons_dispatch_pointer_callbacks() {
             button: PointerEventButton::Left,
         });
         h.dispatch_callbacks();
+        h.sync();
         if y > 100.0 {
             assert!(h.app.ui.global::<crate::Player>().get_menu_open());
         }
     }
     assert!(h.app.ui.global::<crate::Player>().get_stats_on());
     assert!(!h.app.ui.global::<crate::Player>().get_menu_open());
-    assert!(h.app.requested_live.is_none());
+    assert!(!matches!(h.app.nav.pending, Some(NavCommand::Live { .. })));
 }
 
 #[test]
 fn sections_menu_routes_play_and_return_to_the_panel() {
     for page in [Page::Detail, Page::Player] {
         let mut h = Harness::new();
-        h.app.page = page;
-        h.app.sections.open = true;
+        h.app.nav.page = page;
+        h.app.overlays.sections.open = true;
         h.sync();
         assert_eq!(h.labels(), ["", "播放", "", "", "返回"]);
         h.key("8");
         h.key("8_UP");
-        assert!(!h.app.sections.open);
+        assert!(!h.app.overlays.sections.open);
         assert!(!h.app.ui.global::<crate::Player>().get_menu_open());
-        assert!(!h.app.go_back);
+        assert!(!matches!(h.app.nav.pending, Some(NavCommand::Back)));
     }
 }
 
 #[test]
 fn detail_menu_shows_sections_and_hides_redundant_author_link() {
     let mut h = Harness::new();
-    h.app.page = Page::Detail;
-    h.app.sections.chapters = vec![model::Chapter {
+    h.app.nav.page = Page::Detail;
+    h.app.overlays.sections.chapters = vec![model::Chapter {
         title: "第一章".into(),
         start: 0.0,
     }];
-    h.app
-        .back_stack
+    h.app.nav.back_stack
         .push(BackTarget::Collection(CollectionState::default()));
     h.sync();
     assert_eq!(h.labels(), ["选集", "播放", "", "相关", "返回"]);
     h.key("4");
-    assert!(h.app.sections.open);
+    assert!(h.app.overlays.sections.open);
 }
 
 #[test]
@@ -245,8 +254,8 @@ fn retry_menu_reflects_each_pages_own_error() {
         Page::Favorites,
         Page::Collection,
     ] {
-        h.app.page = page;
-        h.app.comment_page.error = "failed".into();
+        h.app.nav.page = page;
+        h.app.detail.comments.error = "failed".into();
         h.app.following.error = "failed".into();
         h.app.favorites.error = "failed".into();
         h.app.collection.error = "failed".into();

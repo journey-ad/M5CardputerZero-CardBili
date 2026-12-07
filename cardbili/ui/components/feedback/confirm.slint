@@ -1,31 +1,32 @@
 import { Text } from "../base/text.slint";
 import { Confirm, I18n } from "../../state.slint";
+import { Theme } from "../../theme.slint";
 
 export component ConfirmDialog inherits Rectangle {
-    width: 100%; height: 100%; background: #000000a8;
+    width: 100%; height: 100%; background: Theme.backdrop;
     TouchArea {}
     Rectangle {
         x: 24px; y: (parent.height - self.height) / 2;
         width: parent.width - 48px; height: 116px;
-        background: #121a2a; border-radius: 5px; border-width: 1px; border-color: #405472;
+        background: Theme.surface; border-radius: 5px; border-width: 1px; border-color: Theme.border;
         Text {
             x: 14px; y: 12px; width: parent.width - 28px; height: 18px;
-            text: Confirm.title; color: #e6ebf5; font-size: 12px;
+            text: Confirm.title; color: Theme.text-primary; font-size: Theme.size-md;
         }
         Text {
             x: 14px; y: 36px; width: parent.width - 28px; height: 30px;
             text: Confirm.message; color: #a8b4c9; wrap: word-wrap;
-            font-size: 10px; font-family: "Fusion Pixel 10px Prop zh-Hans";
+            font-size: Theme.size-sm; font-family: Theme.font-sm;
         }
         for label[index] in [I18n.tr("取消"), Confirm.label]: Rectangle {
             x: 14px + index * (parent.width / 2 - 7px); y: 76px;
             width: parent.width / 2 - 21px; height: 26px;
             background: Confirm.selected == (index == 1) ? #284673 : #1b273b;
             border-width: 1px;
-            border-color: Confirm.selected == (index == 1) ? #7fb0ff : #35465e;
+            border-color: Confirm.selected == (index == 1) ? Theme.accent : #35465e;
             border-radius: 3px;
             Text {
-                text: label; color: #e6ebf5; font-size: 12px;
+                text: label; color: Theme.text-primary; font-size: Theme.size-md;
                 horizontal-alignment: center; vertical-alignment: center;
             }
             TouchArea { clicked => { Confirm.result(index == 1); } }

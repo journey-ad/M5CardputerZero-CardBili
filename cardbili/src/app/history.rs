@@ -69,23 +69,25 @@ impl History {
 
 impl App {
     pub(super) fn report_history(&mut self, force: bool, completed: bool) {
-        if !self.settings.record_history || self.frames_in_seg == 0 {
+        if !self.settings.record_history || self.playback.frames_in_seg == 0 {
             return;
         }
-        let (Some(info), Some(player), Some(cookies)) =
-            (&self.current_play, &self.player, &self.cookies)
-        else {
+        let (Some(info), Some(player), Some(cookies)) = (
+            self.playback.session.current_vod(),
+            &self.playback.player,
+            &self.account.cookies,
+        ) else {
             return;
         };
         let progress = if completed {
             -1
         } else {
-            player.position(self.frames_in_seg) as i64
+            player.position(self.playback.frames_in_seg) as i64
         };
         if progress == 0 || (!completed && player.finished) || (!force && player.paused) {
             return;
         }
-        if let Some((bvid, previous, sent)) = &self.history.last {
+        if let Some((bvid, previous, sent)) = &self.playback.history_reporter.last {
             if *bvid == info.bvid
                 && (*previous == progress || (!force && sent.elapsed() < Duration::from_secs(5)))
             {
@@ -98,9 +100,16 @@ impl App {
             progress,
             cookies: cookies.clone(),
         };
-        if self.history.queue.try_send(Request::Report(report)).is_ok() {
-            self.history.last = Some((info.bvid.clone(), progress, Instant::now()));
-            self.loaded[3] = false;
+        if self
+            .playback
+            .history_reporter
+            .queue
+            .try_send(Request::Report(report))
+            .is_ok()
+        {
+            self.playback.history_reporter.last =
+                Some((info.bvid.clone(), progress, Instant::now()));
+            self.home.feeds[FeedSource::History].loaded = false;
         }
     }
 }

@@ -1,6 +1,6 @@
 use crate::{HomeTab, MenuPosition, Page};
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Action {
     Sections,
     Select,
@@ -30,6 +30,34 @@ pub enum Action {
 }
 
 impl Action {
+    #[cfg(test)]
+    pub const ALL: [Self; 25] = [
+        Self::Sections,
+        Self::Select,
+        Self::SpeedTest,
+        Self::Refresh,
+        Self::Login,
+        Self::Help,
+        Self::Back,
+        Self::Works,
+        Self::Open,
+        Self::Author,
+        Self::Related,
+        Self::Play,
+        Self::Detail,
+        Self::Retry,
+        Self::TogglePlay,
+        Self::Like,
+        Self::Subtitle,
+        Self::Danmaku,
+        Self::SuperChat,
+        Self::LiveArea,
+        Self::More,
+        Self::Compose,
+        Self::Recognize,
+        Self::Send,
+        Self::Cancel,
+    ];
     pub fn label(self) -> &'static str {
         match self {
             Self::Sections => crate::i18n::tr("选集"),
@@ -59,40 +87,13 @@ impl Action {
             Self::Cancel => crate::i18n::tr("取消"),
         }
     }
-
-    pub fn key(self) -> &'static str {
-        match self {
-            Self::Sections => "p",
-            Self::Select => "ENTER",
-            Self::SpeedTest => "r",
-            Self::Refresh | Self::Retry => "r",
-            Self::Login => "l",
-            Self::Help => "h",
-            Self::Back => "ESC",
-            Self::Works => "u",
-            Self::Author => "u",
-            Self::Related => "RELATED",
-            Self::Play | Self::Open => "ENTER",
-            Self::Detail | Self::TogglePlay => "SPACE",
-            Self::Like => "l",
-            Self::Subtitle => "SUBTITLE",
-            Self::Danmaku => "DANMAKU",
-            Self::SuperChat => "SUPER_CHAT",
-            Self::LiveArea => "LIVE_AREA",
-            Self::More => "m",
-            Self::Compose => "COMPOSE",
-            Self::Recognize => "6",
-            Self::Send => "7",
-            Self::Cancel => "8",
-        }
-    }
 }
 
 // 五个槽位依次对应实体 4–8 键，首页菜单使用全部槽位
 pub fn actions(
     page: Page,
     tab: HomeTab,
-    mine_detail: i32,
+    mine_detail: bool,
     help: bool,
     logged: bool,
     position: MenuPosition,
@@ -114,7 +115,7 @@ pub fn actions(
                     slots[first + 1] = Some(Login);
                 }
             }
-            if tab.is_video() || mine_detail >= 0 {
+            if tab.is_video() || mine_detail {
                 slots[2] = Some(Play);
                 if tab != HomeTab::Live {
                     slots[3] = Some(Detail);
@@ -126,7 +127,7 @@ pub fn actions(
                     slots[3] = Some(Login);
                 }
             }
-            slots[4] = Some(if mine_detail >= 0 { Back } else { Help });
+            slots[4] = Some(if mine_detail { Back } else { Help });
         }
         Page::Player => {
             return [

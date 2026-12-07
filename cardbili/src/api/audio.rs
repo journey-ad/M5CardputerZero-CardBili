@@ -1,10 +1,16 @@
+use crate::cache::{self, CachePolicy};
 use crate::model::AudioTrack;
-use crate::{cache, net};
+use crate::net;
 use serde_json::Value;
 
 // 拉取音轨列表，需登录 Cookie
-pub fn tracks(bvid: &str, cid: i64, cookies: Option<&str>) -> Result<Vec<AudioTrack>, String> {
-    let v = wbi_playurl(bvid, cid, "", 0, cookies)?;
+pub fn tracks(
+    bvid: &str,
+    cid: i64,
+    cookies: Option<&str>,
+    policy: CachePolicy,
+) -> Result<Vec<AudioTrack>, String> {
+    let v = wbi_playurl(bvid, cid, "", 0, cookies, policy)?;
     let items = v["data"]["language"]["items"].as_array();
     let mut out = Vec::new();
     for item in items.into_iter().flatten() {
@@ -29,8 +35,16 @@ pub fn stream_urls(
     cdn: &str,
     cookies: Option<&str>,
     track: &AudioTrack,
+    policy: CachePolicy,
 ) -> Result<super::Streams, String> {
-    let p = wbi_playurl(bvid, cid, &track.lang, track.production_type, cookies)?;
+    let p = wbi_playurl(
+        bvid,
+        cid,
+        &track.lang,
+        track.production_type,
+        cookies,
+        policy,
+    )?;
     super::pick_streams(&p, cdn)
 }
 
@@ -40,6 +54,7 @@ fn wbi_playurl(
     cur_language: &str,
     production_type: i32,
     cookies: Option<&str>,
+    policy: CachePolicy,
 ) -> Result<Value, String> {
     let mk = super::wbi::fetch_mixin()?;
     let mut params = vec![
@@ -62,7 +77,7 @@ fn wbi_playurl(
         "https://api.bilibili.com/x/player/wbi/playurl?{}",
         net::query_string(&signed)
     );
-    let value = cache::api_json(&url, cookies, cache::TTL_PLAYURL)?;
+    let value = cache::api_json(&url, cookies, cache::TTL_PLAYURL, policy)?;
     if value["code"].as_i64() != Some(0) {
         return Err(super::api_err(crate::i18n::tr("播放地址"), &value));
     }

@@ -3,6 +3,7 @@ import { Text, EmojiFont, RichLayout } from "../base/text.slint";
 import { Icons } from "../base/icons.slint";
 import { StatItem } from "../base/stat.slint";
 import { Layout, Nav, Detail, I18n } from "../../state.slint";
+import { Theme } from "../../theme.slint";
 import { Page } from "../../types.slint";
 
 export struct CommentRow {
@@ -24,8 +25,8 @@ export global Comments {
     in-out property <length> scroll;
     out property <length> viewport-h: Layout.window-height - 44px;
     out property <length> list-width: Layout.window-width - (Nav.page == Page.detail ? 18px : 16px);
-    out property <string> text-font: "Fusion Pixel 10px Prop zh-Hans";
-    out property <length> text-size: 10px;
+    out property <string> text-font: Theme.font-sm;
+    out property <length> text-size: Theme.size-sm;
     out property <length> text-height: EmojiFont.rich-layout("", 1px, self.text-font, self.text-size, 0).height;
     out property <length> card-padding: 4px;
     out property <length> content-gap: 3px;
@@ -59,16 +60,16 @@ export component CommentList inherits Rectangle {
         height: comment.height;
         if card.absolute-position.y < Layout.window-height && card.absolute-position.y + card.height > 0px: Rectangle {
             width: parent.width; height: parent.height;
-            background: #101726;
+            background: Theme.row-bg;
             VerticalLayout {
                 padding: Comments.card-padding; spacing: Comments.content-gap;
                 Text {
-                    text: comment.user; color: #7fb0ff;
+                    text: comment.user; color: Theme.accent;
                     font-size: Comments.text-size; font-family: Comments.text-font;
                     height: Comments.text-height; overflow: elide;
                 }
                 RichText {
-                    layout: card.body-layout; color: #cfd8e6;
+                    layout: card.body-layout; color: Theme.text-body;
                     font-size: Comments.text-size; font-family: Comments.text-font;
                 }
                 HorizontalLayout {
@@ -77,7 +78,7 @@ export component CommentList inherits Rectangle {
                     spacing: 8px;
                     StatItem { icon: Icons.thumbs-up; value: comment.likes; }
                     Text {
-                        text: comment.time; color: #8b95a7;
+                        text: comment.time; color: Theme.text-muted;
                         font-size: Comments.text-size; font-family: Comments.text-font;
                         vertical-alignment: center;
                     }
@@ -89,11 +90,11 @@ export component CommentList inherits Rectangle {
         y: Comments.footer-y;
         width: root.width;
         spacing: Comments.spacing;
-        if Comments.finished && Comments.count > 0: Rectangle { height: 1px; background: #3a4a66; }
+        if Comments.finished && Comments.count > 0: Rectangle { height: 1px; background: Theme.scroll-thumb; }
         if Comments.has-footer: Text {
             height: Comments.text-height;
             text: Comments.loading ? I18n.tr("评论加载中…") : (Comments.error != "" ? I18n.tr("评论加载失败，按 R 重试") : (Comments.count == 0 ? I18n.tr("暂无评论") : I18n.tr("全部评论已加载完毕")));
-            color: #8b95a7; font-size: Comments.text-size; font-family: Comments.text-font;
+            color: Theme.text-muted; font-size: Comments.text-size; font-family: Comments.text-font;
             wrap: word-wrap; horizontal-alignment: center;
         }
     }

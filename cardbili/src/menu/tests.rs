@@ -57,7 +57,7 @@ fn home_menu_covers_every_tab_and_login_state() {
                     labels(actions(
                         Page::Home,
                         tab,
-                        -1,
+                        false,
                         false,
                         is_logged,
                         position,
@@ -77,7 +77,7 @@ fn history_menu_has_play_detail_and_return() {
         labels(actions(
             Page::Home,
             HomeTab::Mine,
-            3,
+            true,
             false,
             true,
             MenuPosition::Left,
@@ -95,7 +95,7 @@ fn help_overrides_all_page_menus() {
                 labels(actions(
                     page,
                     HomeTab::Recommended,
-                    -1,
+                    false,
                     true,
                     false,
                     position,
@@ -114,7 +114,7 @@ fn player_and_detail_keep_fixed_physical_key_slots() {
             labels(actions(
                 Page::Player,
                 HomeTab::Recommended,
-                -1,
+                false,
                 false,
                 true,
                 position,
@@ -126,7 +126,7 @@ fn player_and_detail_keep_fixed_physical_key_slots() {
             labels(actions(
                 Page::Detail,
                 HomeTab::Recommended,
-                -1,
+                false,
                 false,
                 true,
                 position,
@@ -162,7 +162,7 @@ fn secondary_page_actions_leave_left_sidebar_slot_free() {
                     labels(actions(
                         page,
                         HomeTab::Recommended,
-                        -1,
+                        false,
                         false,
                         true,
                         position,
@@ -177,34 +177,8 @@ fn secondary_page_actions_leave_left_sidebar_slot_free() {
 }
 
 #[test]
-fn every_menu_action_has_the_expected_dispatch_key() {
-    for (action, expected) in [
-        (Action::Sections, "p"),
-        (Action::Select, "ENTER"),
-        (Action::SpeedTest, "r"),
-        (Action::Refresh, "r"),
-        (Action::Login, "l"),
-        (Action::Help, "h"),
-        (Action::Back, "ESC"),
-        (Action::Works, "u"),
-        (Action::Open, "ENTER"),
-        (Action::Author, "u"),
-        (Action::Related, "RELATED"),
-        (Action::Play, "ENTER"),
-        (Action::Detail, "SPACE"),
-        (Action::Retry, "r"),
-        (Action::TogglePlay, "SPACE"),
-        (Action::Like, "l"),
-        (Action::Subtitle, "SUBTITLE"),
-        (Action::Danmaku, "DANMAKU"),
-        (Action::SuperChat, "SUPER_CHAT"),
-        (Action::LiveArea, "LIVE_AREA"),
-        (Action::More, "m"),
-        (Action::Compose, "COMPOSE"),
-        (Action::Recognize, "6"),
-        (Action::Send, "7"),
-        (Action::Cancel, "8"),
-    ] {
-        assert_eq!(action.key(), expected, "action={}", action.label());
+fn every_menu_action_has_a_defined_label() {
+    for action in Action::ALL {
+        assert!(!action.label().is_empty(), "action={action:?}");
     }
 }

@@ -1,9 +1,15 @@
+use crate::cache::{self, CachePolicy};
 use crate::model::{SubtitleCue, SubtitleTrack};
-use crate::{cache, net};
+use crate::net;
 use serde_json::Value;
 
 // 拉取字幕轨列表，需登录 Cookie
-pub fn tracks(bvid: &str, cid: i64, cookies: Option<&str>) -> Result<Vec<SubtitleTrack>, String> {
+pub fn tracks(
+    bvid: &str,
+    cid: i64,
+    cookies: Option<&str>,
+    policy: CachePolicy,
+) -> Result<Vec<SubtitleTrack>, String> {
     let mk = super::wbi::fetch_mixin()?;
     let params = vec![
         ("bvid".to_string(), bvid.to_string()),
@@ -14,7 +20,7 @@ pub fn tracks(bvid: &str, cid: i64, cookies: Option<&str>) -> Result<Vec<Subtitl
         "https://api.bilibili.com/x/player/wbi/v2?{}",
         net::query_string(&signed)
     );
-    let v = cache::api_json(&url, cookies, cache::TTL_PLAYURL)?;
+    let v = cache::api_json(&url, cookies, cache::TTL_PLAYURL, policy)?;
     let list = v["data"]["subtitle"]["subtitles"].as_array();
     let mut out = Vec::new();
     for item in list.into_iter().flatten() {
@@ -40,8 +46,8 @@ pub fn cues(url: &str) -> Result<Vec<SubtitleCue>, String> {
         url.to_string()
     };
     let body = net::get(&link, None)?;
-    let v: Value =
-        serde_json::from_str(&body).map_err(|_| crate::i18n::tr("字幕解析失败").to_string())?;
+    let v: Value = serde_json::from_str(&body)
+        .map_err(|_| crate::i18n::tr("字幕解析失败").to_string())?;
     let mut out = Vec::new();
     for item in v["body"].as_array().into_iter().flatten() {
         let from = item["from"].as_f64().unwrap_or(0.0);

@@ -1,18 +1,47 @@
 use crate::net;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 // 免密钥翻译服务
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum Provider {
+    #[default]
     Google,
     Bing,
 }
 
 impl Provider {
-    pub const ALL: [Provider; 2] = [Provider::Google, Provider::Bing];
+    pub const ALL: [Self; 2] = [Self::Google, Self::Bing];
 
     pub fn from_index(index: i32) -> Self {
         Self::ALL[index.clamp(0, Self::ALL.len() as i32 - 1) as usize]
+    }
+
+    pub fn index(self) -> i32 {
+        match self {
+            Self::Google => 0,
+            Self::Bing => 1,
+        }
+    }
+
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Google => crate::i18n::tr("Google"),
+            Self::Bing => crate::i18n::tr("Bing"),
+        }
+    }
+}
+
+impl Serialize for Provider {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_i32(self.index())
+    }
+}
+
+impl<'de> Deserialize<'de> for Provider {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        i32::deserialize(deserializer).map(Self::from_index)
     }
 }
 
@@ -78,36 +107,13 @@ fn bing(text: &str, from: &str, to: &str) -> Result<String, String> {
     Ok(out)
 }
 
-// MyMemory 翻译服务
-fn fallback(text: &str, from: &str, to: &str) -> Result<String, String> {
-    if text.trim().is_empty() {
-        return Ok(String::new());
-    }
-    fn mapped(lang: &str) -> &str {
-        match lang {
-            "zh" => "zh-CN",
-            other => other,
-        }
-    }
-    let pair = format!("{}|{}", mapped(from), mapped(to));
-    let query = net::query_string(&[
-        ("q".to_string(), text.to_string()),
-        ("langpair".to_string(), pair),
-    ]);
-    let body = net::get(
-        &format!("https://api.mymemory.translated.net/get?{query}"),
-        None,
-    )?;
-    let value: Value = serde_json::from_str(&body)
-        .map_err(|error| crate::i18n::trf("翻译响应解析失败: {}", &[&error]))?;
-    value["responseData"]["translatedText"]
-        .as_str()
-        .filter(|text| !text.is_empty())
-        .map(|text| text.to_string())
-        .ok_or_else(|| crate::i18n::tr("翻译服务无结果").to_string())
+#[derive(Debug)]
+pub enum BatchError {
+    LineCount,
+    Service(String),
 }
 
-fn split_lines(text: &str, count: usize) -> Result<Vec<String>, String> {
+fn split_lines(text: &str, count: usize) -> Result<Vec<String>, BatchError> {
     let lines: Vec<String> = text
         .split('\n')
         .map(|line| line.trim().to_string())
@@ -115,7 +121,7 @@ fn split_lines(text: &str, count: usize) -> Result<Vec<String>, String> {
     if lines.len() == count {
         Ok(lines)
     } else {
-        Err(crate::i18n::tr("翻译结果数量不匹配").to_string())
+        Err(BatchError::LineCount)
     }
 }
 
@@ -124,16 +130,16 @@ pub fn translate_batch(
     texts: &[String],
     from: &str,
     to: &str,
-) -> Result<Vec<String>, String> {
+) -> Result<Vec<String>, BatchError> {
     let clean: Vec<String> = texts.iter().map(|text| text.replace('\n', " ")).collect();
     let joined = clean.join("\n");
     let other = match provider {
         Provider::Google => Provider::Bing,
         Provider::Bing => Provider::Google,
     };
-    let parse = |text: String| split_lines(&text, texts.len());
-    translate(provider, &joined, from, to)
-        .and_then(parse)
-        .or_else(|_| fallback(&joined, from, to).and_then(parse))
-        .or_else(|_| translate(other, &joined, from, to).and_then(parse))
+    let attempt = |service: Provider| -> Result<Vec<String>, BatchError> {
+        let translated = translate(service, &joined, from, to).map_err(BatchError::Service)?;
+        split_lines(&translated, texts.len())
+    };
+    attempt(provider).or_else(|_| attempt(other))
 }

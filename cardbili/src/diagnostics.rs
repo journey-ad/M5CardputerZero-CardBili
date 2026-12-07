@@ -37,11 +37,11 @@ static LOG: Mutex<Logger> = Mutex::new(Logger {
 
 pub(crate) fn path() -> &'static std::path::Path {
     static PATH: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
-    PATH.get_or_init(|| crate::util::state_dir().join("player.log"))
+    PATH.get_or_init(|| crate::paths::state_dir().join("player.log"))
 }
 
 pub(crate) fn set_enabled(enabled: bool) -> io::Result<()> {
-    let mut log = LOG.lock().unwrap();
+    let mut log = LOG.lock().unwrap_or_else(|e| e.into_inner());
     if enabled {
         std::fs::create_dir_all(path().parent().unwrap())?;
         if !log.started {
@@ -71,11 +71,11 @@ pub(crate) fn set_enabled(enabled: bool) -> io::Result<()> {
 
 // 是否同时把日志写到 stderr，便于从终端启动时直接查看
 pub(crate) fn set_mirror(enabled: bool) {
-    LOG.lock().unwrap().mirror = enabled;
+    LOG.lock().unwrap_or_else(|e| e.into_inner()).mirror = enabled;
 }
 
 pub(crate) fn write(message: fmt::Arguments<'_>) {
-    let mut log = LOG.lock().unwrap();
+    let mut log = LOG.lock().unwrap_or_else(|e| e.into_inner());
     if log.file.is_none() && !log.mirror {
         return;
     }

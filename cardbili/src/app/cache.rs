@@ -1,32 +1,34 @@
-use slint::ComponentHandle as _;
 use super::*;
+use slint::ComponentHandle as _;
 
 impl App {
-    pub(super) fn sync_cache(&mut self) {
-        let preferences = self.ui.global::<crate::Preferences>();
-        if self.page != Page::Home
-            || self.tab != HomeTab::Settings
-            || preferences.get_cache_busy()
-            || self.confirmation.is_some()
+    pub(super) fn poll_cache_usage(&mut self) {
+        if self.nav.page != Page::Home
+            || self.nav.tab != HomeTab::Settings
+            || self.status.cache_busy
+            || self.overlays.confirm.is_some()
         {
             return;
         }
         if self
+            .status
             .cache_checked
             .is_some_and(|time| time.elapsed() < Duration::from_secs(2))
         {
             return;
         }
-        self.cache_checked = Some(Instant::now());
-        preferences.set_cache_busy(true);
-        let tx = self.tx.clone();
-        thread::spawn(move || {
-            let result = crate::cache::usage().map_err(|error| error.to_string());
-            let _ = tx.send(Msg::CacheUsage(result));
-        });
+        self.status.cache_checked = Some(Instant::now());
+        self.status.cache_busy = true;
+        self.status.cache_request += 1;
+        self.ui.global::<crate::Preferences>().set_cache_busy(true);
+        tasks::fetch_cache_usage(self.status.cache_request, self.tx.clone());
     }
 
-    pub(super) fn cache_usage(&self, result: Result<u64, String>) {
+    pub(super) fn cache_usage(&mut self, request: u64, result: Result<u64, String>) {
+        if request != self.status.cache_request {
+            return;
+        }
+        self.status.cache_busy = false;
         let preferences = self.ui.global::<crate::Preferences>();
         preferences.set_cache_busy(false);
         let text = match result {
@@ -39,24 +41,26 @@ impl App {
         preferences.set_cache_size(text.into());
     }
 
-    pub(super) fn clear_cache(&self) {
-        let preferences = self.ui.global::<crate::Preferences>();
-        if preferences.get_cache_busy() {
+    pub(super) fn clear_cache(&mut self) {
+        if self.status.cache_busy {
             return;
         }
+        self.status.cache_busy = true;
+        self.status.cache_request += 1;
+        let preferences = self.ui.global::<crate::Preferences>();
         preferences.set_cache_busy(true);
         preferences.set_cache_size(crate::i18n::tr("清理中…").into());
-        let tx = self.tx.clone();
-        thread::spawn(move || {
-            let result = crate::cache::clear().map_err(|error| error.to_string());
-            let _ = tx.send(Msg::CacheCleared(result));
-        });
+        tasks::clear_cache(self.status.cache_request, self.tx.clone());
     }
 
-    pub(super) fn cache_cleared(&mut self, result: Result<(), String>) {
+    pub(super) fn cache_cleared(&mut self, request: u64, result: Result<(), String>) {
+        if request != self.status.cache_request {
+            return;
+        }
+        self.status.cache_busy = false;
         let preferences = self.ui.global::<crate::Preferences>();
         preferences.set_cache_busy(false);
-        self.cache_checked = None;
+        self.status.cache_checked = None;
         match result {
             Ok(()) => {
                 preferences.set_cache_size("0.0 MB / 1 GB".into());

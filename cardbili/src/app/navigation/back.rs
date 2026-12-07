@@ -1,10 +1,11 @@
 use super::super::*;
+use super::NavCommand;
 use slint::ComponentHandle as _;
 
 pub(in crate::app) enum BackTarget {
     Home {
         tab: HomeTab,
-        mine_detail: i32,
+        mine_feed: Option<FeedSource>,
         selected_bvid: Option<String>,
         selection: i32,
         list_scroll: f64,
@@ -36,30 +37,28 @@ pub(in crate::app) enum BackTarget {
         danmaku_enabled: bool,
         sections: sections::Sections,
         media: playback::Media,
-        subtitle_selected: i32,
-        audio_selected: i32,
     },
 }
 
 impl App {
-    pub(super) fn save_back_target(&mut self) {
-        let target = match self.page {
+    pub(super) fn save_back_target(&mut self, command: &NavCommand) {
+        let target = match self.nav.page {
             Page::Home => Some(BackTarget::Home {
-                tab: self.tab,
-                mine_detail: self.mine_detail,
-                selected_bvid: list_source(self.tab, self.mine_detail)
-                    .and_then(|source| self.lists[source].get(self.sel as usize))
+                tab: self.nav.tab,
+                mine_feed: self.nav.mine_feed,
+                selected_bvid: list_source(self.nav.tab, self.nav.mine_feed)
+                    .and_then(|source| self.home.feeds[source].items.get(self.nav.sel as usize))
                     .map(|item| item.bvid.clone()),
-                selection: self.sel,
-                list_scroll: self.list_scroll,
-                grid_scroll: self.grid_scroll,
+                selection: self.nav.sel,
+                list_scroll: self.home.list_scroll,
+                grid_scroll: self.home.grid_scroll,
             }),
             Page::Detail => Some(BackTarget::Detail {
-                bvid: self.detail_bvid.clone(),
-                display: self.detail_display.clone(),
-                comments: std::mem::take(&mut self.comment_page),
-                sections: self.sections.clone(),
-                scroll: self.detail_scroll,
+                bvid: self.detail.bvid.clone(),
+                display: self.detail.display.clone(),
+                comments: std::mem::take(&mut self.detail.comments),
+                sections: self.overlays.sections.clone(),
+                scroll: self.detail.scroll,
             }),
             Page::Favorites => Some(BackTarget::Favorites {
                 selected_id: self
@@ -70,78 +69,134 @@ impl App {
                 selection: self.favorites.selection,
                 first: self.favorites.first,
             }),
-            Page::Following => Some(BackTarget::Following(std::mem::take(&mut self.following))),
-            Page::Collection => {
-                self.collection.selection = self.sel;
-                self.collection.list_scroll = self.list_scroll;
-                self.collection.grid_scroll = self.grid_scroll;
-                Some(BackTarget::Collection(std::mem::take(&mut self.collection)))
+            Page::Following => {
+                let request = self.following.request;
+                let cover_cancel = self.following.cover_cancel.clone();
+                cover_cancel.cancel();
+                let saved = std::mem::replace(
+                    &mut self.following,
+                    following::FollowingState {
+                        request,
+                        cover_cancel,
+                        ..Default::default()
+                    },
+                );
+                Some(BackTarget::Following(saved))
             }
-            Page::Player if self.requested_play.is_none() => {
-                self.current_play.take().map(|info| BackTarget::Play {
-                    info,
-                    position: self
-                        .player
-                        .as_ref()
-                        .map(|player| player.position(self.frames_in_seg))
-                        .unwrap_or(0.0),
-                    paused: self.player.as_ref().is_some_and(|player| player.paused),
-                    finished: self.player.as_ref().is_some_and(|player| player.finished),
-                    status: self.status.clone(),
-                    frame: self.ui.global::<crate::Player>().get_has_frame()
-                        .then(|| self.ui.global::<crate::Player>().get_frame()),
-                    rate: self
-                        .player
-                        .as_ref()
-                        .map(|player| player.rate)
-                        .unwrap_or(1.0),
-                    engine: self.danmaku.take(),
-                    danmaku_enabled: self.controls.danmaku_enabled,
-                    sections: self.sections.clone(),
-                    media: std::mem::take(&mut self.media),
-                    subtitle_selected: self.ui.global::<crate::Player>().get_subtitle_selected(),
-                    audio_selected: self.ui.global::<crate::Player>().get_audio_selected(),
-                })
+            Page::Collection => {
+                self.collection.selection = self.nav.sel;
+                self.collection.list_scroll = self.home.list_scroll;
+                self.collection.grid_scroll = self.home.grid_scroll;
+                let request = self.collection.request;
+                let cover_cancel = self.collection.cover_cancel.clone();
+                cover_cancel.cancel();
+                let saved = std::mem::replace(
+                    &mut self.collection,
+                    CollectionState {
+                        request,
+                        cover_cancel,
+                        ..Default::default()
+                    },
+                );
+                Some(BackTarget::Collection(saved))
+            }
+            Page::Player if !matches!(command, NavCommand::Play { .. } | NavCommand::Live { .. }) => {
+                let position = self
+                    .playback
+                    .player
+                    .as_ref()
+                    .map(|player| player.position(self.playback.frames_in_seg))
+                    .unwrap_or(0.0);
+                let paused = self
+                    .playback
+                    .player
+                    .as_ref()
+                    .is_some_and(|player| player.paused);
+                let finished = self
+                    .playback
+                    .player
+                    .as_ref()
+                    .is_some_and(|player| player.finished);
+                let rate = self
+                    .playback
+                    .player
+                    .as_ref()
+                    .map(|player| player.rate)
+                    .unwrap_or(1.0);
+                let frame = self
+                    .playback
+                    .has_frame
+                    .then(|| self.playback.last_frame_image.clone())
+                    .flatten();
+                match std::mem::take(&mut self.playback.session) {
+                    playback::PlaybackSession::Vod(vod) => Some(BackTarget::Play {
+                        info: vod.info,
+                        position,
+                        paused,
+                        finished,
+                        status: self.status.text.clone(),
+                        frame,
+                        rate,
+                        engine: vod.danmaku,
+                        danmaku_enabled: self.playback.controls.danmaku_enabled,
+                        sections: self.overlays.sections.clone(),
+                        media: vod.media,
+                    }),
+                    other => {
+                        self.playback.session = other;
+                        None
+                    }
+                }
             }
             _ => None,
         };
         if let Some(target) = target {
-            self.back_stack.push(target);
+            self.nav.back_stack.push(target);
         }
     }
 
     pub(super) fn restore_previous_page(&mut self) {
-        match self.back_stack.pop() {
+        match self.nav.back_stack.pop() {
             Some(BackTarget::Home {
                 tab: previous_tab,
-                mine_detail,
+                mine_feed,
                 selected_bvid,
                 selection,
-                list_scroll: scroll_y,
-                grid_scroll: scroll,
+                list_scroll,
+                grid_scroll,
             }) => {
-                self.page = Page::Home;
-                self.tab = previous_tab;
-                self.mine_detail = mine_detail;
-                self.sel = list_source(previous_tab, mine_detail)
-                    .and_then(|source| {
-                        self.lists[source]
+                self.nav.page = Page::Home;
+                self.nav.tab = previous_tab;
+                self.nav.mine_feed = mine_feed;
+                let source = list_source(previous_tab, mine_feed);
+                self.nav.sel = source
+                    .and_then(|src| {
+                        self.home.feeds[src]
+                            .items
                             .iter()
                             .position(|item| Some(&item.bvid) == selected_bvid.as_ref())
                     })
                     .map(|index| index as i32)
                     .unwrap_or(selection);
-                self.list_scroll = scroll_y;
-                self.grid_scroll = scroll;
-                self.home_dirty = true;
-                self.status.clear();
-                self.status_detail.clear();
-                // 返回尚未加载的列表时自动请求数据
-                if let Some(source) = list_source(previous_tab, mine_detail) {
-                    if !self.loaded[source] {
-                        self.loading = true;
-                        self.status = crate::i18n::tr("加载中…").into();
-                        self.load_home_list(source, false);
+                self.home.list_scroll = list_scroll;
+                self.home.grid_scroll = grid_scroll;
+                self.home.row_tops.clear();
+                self.home.scroll_context = source.map(|src| {
+                    (
+                        CoverSource::Feed(src),
+                        self.nav.view,
+                        Page::Home,
+                        self.settings.menu_position,
+                    )
+                });
+                self.home.dirty = true;
+                self.status.text.clear();
+                self.status.detail.clear();
+                if let Some(src) = source {
+                    if !self.home.feeds[src].loaded {
+                        self.home.loading = true;
+                        self.status.text = crate::i18n::tr("加载中…").into();
+                        self.load_home_list(src, false);
                     }
                 }
             }
@@ -152,46 +207,48 @@ impl App {
                 sections,
                 scroll,
             }) => {
-                self.page = Page::Detail;
-                self.detail_bvid = bvid;
-                self.detail_scroll = scroll;
-                self.detail_display = display;
-                self.comment_page = comments;
-                self.sections = sections;
-                if self.sections.loading {
+                self.nav.page = Page::Detail;
+                self.detail.bvid = bvid;
+                self.detail.scroll = scroll;
+                self.detail.display = display;
+                self.detail.comments = comments;
+                self.overlays.sections = sections;
+                if self.overlays.sections.loading {
                     self.load_chapters();
                 }
-                let resume_comments = self.comment_page.loading;
-                self.comment_page.loading = false;
-                self.comment_page.dirty = true;
-                if resume_comments && self.comment_page.aid > 0 {
+                let resume_comments = self.detail.comments.loading;
+                self.detail.comments.loading = false;
+                self.detail.comments.dirty = true;
+                if resume_comments && self.detail.comments.aid > 0 {
                     self.load_comments();
                 }
-                self.marq_t = 0.0;
+                self.marquee_time = 0.0;
                 self.ui
                     .global::<crate::Detail>()
-                    .set_bvid(self.detail_bvid.as_str().into());
-                if let Some(display) = &self.detail_display {
+                    .set_bvid(self.detail.bvid.as_str().into());
+                if let Some(display) = &self.detail.display {
+                    self.detail.loading = false;
                     show_detail(&self.ui, display);
                 } else {
+                    self.detail.loading = true;
                     show_detail_loading(&self.ui, "");
                     tasks::start_detail(
-                        self.detail_bvid.clone(),
-                        self.cookies.clone(),
-                        self.detail_request,
+                        self.detail.bvid.clone(),
+                        self.account.cookies.clone(),
+                        self.detail.request,
                         self.tx.clone(),
                     );
                 }
                 self.ui
                     .global::<crate::Detail>()
-                    .set_scroll(self.detail_scroll as f32);
+                    .set_scroll(self.detail.scroll as f32);
             }
             Some(BackTarget::Favorites {
                 selected_id,
                 selection,
                 first,
             }) => {
-                self.page = Page::Favorites;
+                self.nav.page = Page::Favorites;
                 self.favorites.selection = self
                     .favorites
                     .folders
@@ -201,11 +258,12 @@ impl App {
                 self.favorites.first = first;
                 self.favorites.dirty = true;
             }
-            Some(BackTarget::Following(previous)) => {
-                self.page = Page::Following;
+            Some(BackTarget::Following(mut previous)) => {
+                self.nav.page = Page::Following;
+                previous.request = self.following.request;
+                previous.loading = false;
+                previous.dirty = true;
                 self.following = previous;
-                self.following.loading = false;
-                self.following.dirty = true;
                 let missing = self
                     .following
                     .items
@@ -219,19 +277,33 @@ impl App {
                         _ => None,
                     })
                     .collect();
-                tasks::load_following_avatars(missing, self.following_request, self.tx.clone());
+                let (_, cancel) = self.following.cover_cancel.next();
+                tasks::load_following_avatars(
+                    missing,
+                    self.following.request,
+                    cancel,
+                    self.tx.clone(),
+                );
                 if self.following.items.is_empty() {
                     self.load_following();
                 }
             }
-            Some(BackTarget::Collection(previous)) => {
-                self.page = Page::Collection;
+            Some(BackTarget::Collection(mut previous)) => {
+                self.nav.page = Page::Collection;
+                previous.request = self.collection.request;
+                self.nav.sel = previous.selection;
+                self.home.list_scroll = previous.list_scroll;
+                self.home.grid_scroll = previous.grid_scroll;
+                self.home.row_tops.clear();
+                self.home.scroll_context = Some((
+                    CoverSource::Collection,
+                    self.nav.view,
+                    Page::Collection,
+                    self.settings.menu_position,
+                ));
+                previous.loading = false;
+                previous.dirty = true;
                 self.collection = previous;
-                self.sel = self.collection.selection;
-                self.list_scroll = self.collection.list_scroll;
-                self.grid_scroll = self.collection.grid_scroll;
-                self.collection.loading = false;
-                self.collection_dirty = true;
                 let missing_covers = self
                     .collection
                     .items
@@ -241,9 +313,12 @@ impl App {
                     .map(|(item, _)| item.clone())
                     .collect::<Vec<_>>();
                 if !missing_covers.is_empty() {
+                    let (_, cancel) = self.collection.cover_cancel.next();
                     tasks::spawn_covers(
-                        crate::app::home::COLLECTION_SOURCE,
+                        CoverSource::Collection,
+                        self.collection.request,
                         missing_covers,
+                        cancel,
                         self.tx.clone(),
                     );
                 }
@@ -253,8 +328,8 @@ impl App {
                     tasks::load_collection(
                         self.collection.source.clone(),
                         1,
-                        self.cookies.clone(),
-                        self.collection_request,
+                        self.account.cookies.clone(),
+                        self.collection.request,
                         self.tx.clone(),
                     );
                 }
@@ -274,28 +349,44 @@ impl App {
                 danmaku_enabled,
                 sections,
                 media,
-                subtitle_selected,
-                audio_selected,
             }) => {
-                self.page = Page::Player;
-                self.controls.danmaku_enabled = danmaku_enabled;
-                self.sections = sections;
-                if self.sections.loading {
+                self.nav.page = Page::Player;
+                self.playback.controls.danmaku_enabled = danmaku_enabled;
+                self.overlays.sections = sections;
+                if self.overlays.sections.loading {
                     self.load_chapters();
                 }
                 self.ui.global::<crate::Player>().set_watching("".into());
                 tasks::playback::watching(
                     info.bvid.clone(),
                     info.cid,
-                    self.cookies.clone(),
-                    self.play_request,
+                    self.account.cookies.clone(),
+                    self.playback.request,
                     self.tx.clone(),
                 );
-                self.gen += 1;
-                self.player = Some(player::Player::start(
-                    &info,
-                    self.cookies.clone().unwrap_or_default(),
-                    self.gen,
+                self.playback.gen += 1;
+                let info_ref = {
+                    let has_danmaku = engine.is_some();
+                    self.playback.enter_vod(info);
+                    if let Some(vod) = self.playback.session.vod_mut() {
+                        vod.danmaku = engine;
+                        vod.media = media;
+                    }
+                    if !has_danmaku {
+                        let cid = self.playback.session.current_vod().map_or(0, |info| info.cid);
+                        tasks::start_danmaku(
+                            cid,
+                            self.account.cookies.clone(),
+                            self.playback.gen,
+                            self.tx.clone(),
+                        );
+                    }
+                    self.playback.session.current_vod().unwrap()
+                };
+                self.playback.player = Some(player::Player::start(
+                    info_ref,
+                    self.account.cookies.clone().unwrap_or_default(),
+                    self.playback.gen,
                     self.tx.clone(),
                     &self.settings,
                     player::PlaybackState {
@@ -305,26 +396,22 @@ impl App {
                         finished,
                     },
                 ));
-                self.danmaku = engine;
-                if self.danmaku.is_none() {
-                    tasks::start_danmaku(info.cid, self.cookies.clone(), self.gen, self.tx.clone());
-                }
-                self.current_play = Some(info);
-                self.media = media;
-                self.restore_media(subtitle_selected, audio_selected);
+                self.restore_media();
                 self.refresh_liked();
                 if finished {
-                    self.status = status;
+                    self.status.text = status;
                     if let Some(frame) = frame {
+                        self.playback.has_frame = true;
+                        self.playback.last_frame_image = Some(frame.clone());
                         let player = self.ui.global::<crate::Player>();
                         player.set_frame(frame);
                         player.set_has_frame(true);
                     }
                 } else {
-                    self.status = crate::i18n::tr("加载中…").into();
+                    self.status.text = crate::i18n::tr("加载中…").into();
                 }
             }
-            None => self.page = Page::Home,
+            None => self.nav.page = Page::Home,
         }
     }
 }

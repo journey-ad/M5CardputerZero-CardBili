@@ -1,25 +1,26 @@
 import { Text } from "../base/text.slint";
 import { LiveAreas, Layout, I18n } from "../../state.slint";
+import { Theme } from "../../theme.slint";
 
 // 分区弹窗使用三列网格，选中项保持在四行可视区域内
 export component LiveAreaDialog inherits Rectangle {
     width: 100%; height: Layout.window-height - Layout.bottom-bar-height;
-    background: #000000a8;
+    background: Theme.backdrop;
     property <int> first: max(0, LiveAreas.selected - Math.mod(LiveAreas.selected, 3) - 9);
-    TouchArea { clicked => { LiveAreas.key("ESC"); } }
+    TouchArea { clicked => { LiveAreas.close(); } }
     Rectangle {
         x: 12px; y: 8px; width: parent.width - 24px; height: parent.height - 16px;
-        background: #121a2a; border-radius: 5px; border-width: 1px; border-color: #405472;
+        background: Theme.surface; border-radius: 5px; border-width: 1px; border-color: Theme.border;
         TouchArea {}
         Text {
             x: 8px; y: 5px; width: parent.width - 62px; height: 20px;
-            text: LiveAreas.title; color: #e6ebf5; font-size: 12px;
+            text: LiveAreas.title; color: Theme.text-primary; font-size: Theme.size-md;
             vertical-alignment: center; overflow: elide;
         }
         Text {
             x: parent.width - 52px; y: 5px; width: 44px; height: 20px;
             text: LiveAreas.rows.length > 0 ? (LiveAreas.selected + 1) + "/" + LiveAreas.rows.length : "";
-            color: #9aa6ba; font-family: "Fusion Pixel 10px Prop zh-Hans"; font-size: 10px;
+            color: Theme.text-secondary; font-family: Theme.font-sm; font-size: Theme.size-sm;
             horizontal-alignment: right; vertical-alignment: center;
         }
         viewport := Rectangle {
@@ -31,22 +32,22 @@ export component LiveAreaDialog inherits Rectangle {
                     x: Math.mod(index, 3) * (parent.width / 3);
                     y: (index - Math.mod(index, 3) - root.first) / 3 * 24px;
                     width: parent.width / 3 - 3px; height: 22px;
-                    background: index == LiveAreas.selected ? #1f2b45 : #0f1623;
+                    background: index == LiveAreas.selected ? Theme.selected-bg : Theme.card;
                     border-radius: 2px; border-width: 1px;
-                    border-color: index == LiveAreas.selected ? #7fb0ff : transparent;
+                    border-color: index == LiveAreas.selected ? Theme.accent : transparent;
                     Text {
                         x: 4px; width: parent.width - 8px; height: parent.height;
-                        text: label; color: #e6ebf5;
-                        font-family: "Fusion Pixel 10px Prop zh-Hans"; font-size: 10px;
+                        text: label; color: Theme.text-primary;
+                        font-family: Theme.font-sm; font-size: Theme.size-sm;
                         horizontal-alignment: center; vertical-alignment: center; overflow: elide;
                     }
-                    TouchArea { clicked => { LiveAreas.key("AREA_SELECT:" + index); } }
+                    TouchArea { clicked => { LiveAreas.select(index); } }
                 }
             }
             if LiveAreas.loading || LiveAreas.error != "": Text {
                 width: parent.width; height: parent.height;
                 text: LiveAreas.loading ? I18n.tr("加载中…") : LiveAreas.error;
-                color: #9aa6ba; font-size: 12px;
+                color: Theme.text-secondary; font-size: Theme.size-md;
                 horizontal-alignment: center; vertical-alignment: center;
             }
         }

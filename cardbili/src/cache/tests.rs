@@ -37,23 +37,38 @@ fn cached_json_accepts_fresh_files_and_rejects_expired_or_invalid_files() {
 }
 
 #[test]
-fn force_and_preview_flags_are_thread_local() {
-    std::thread::spawn(|| {
-        set_force(true);
-        set_cached_only(true);
-        std::thread::spawn(|| {
-            assert!(!force_on());
-            assert!(!cached_only_on());
-        })
-        .join()
-        .unwrap();
-        assert!(force_on());
-        assert!(cached_only_on());
-        set_force(false);
-        set_cached_only(false);
-        assert!(!force_on());
-        assert!(!cached_only_on());
+fn cache_policy_controls_preview_hit_miss_and_force_refresh() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("entry.json");
+    fs::write(&path, br#"{"code":0,"data":"cached"}"#).unwrap();
+
+    // CachedOnly 命中本地缓存，未命中时直接返回错误
+    let hit = read_or_fetch("test", &path, 60, CachePolicy::CachedOnly, || {
+        panic!("unexpected fetch on cached hit")
     })
-    .join()
     .unwrap();
+    assert_eq!(hit["data"], "cached");
+
+    let missing = directory.path().join("missing.json");
+    assert!(read_or_fetch("test", &missing, 60, CachePolicy::CachedOnly, || {
+        panic!("unexpected fetch on cached miss")
+    })
+    .is_err());
+
+    // Standard 命中新鲜缓存，ForceRefresh 跳过缓存并写回最新数据
+    let standard = read_or_fetch("test", &path, 60, CachePolicy::Standard, || {
+        panic!("unexpected fetch on standard hit")
+    })
+    .unwrap();
+    assert_eq!(standard["data"], "cached");
+
+    let refreshed = read_or_fetch("test", &path, 60, CachePolicy::ForceRefresh, || {
+        Ok(r#"{"code":0,"data":"fresh"}"#.to_string())
+    })
+    .unwrap();
+    assert_eq!(refreshed["data"], "fresh");
+    assert_eq!(
+        read_cached(&path, 60),
+        Some(json!({"code": 0, "data": "fresh"}))
+    );
 }

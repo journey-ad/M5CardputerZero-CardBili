@@ -5,6 +5,7 @@ import { Icons } from "../components/base/icons.slint";
 import { StatItem } from "../components/base/stat.slint";
 import { Skeleton } from "../components/base/skeleton.slint";
 import { Detail, I18n } from "../state.slint";
+import { Theme } from "../theme.slint";
 
 export component DetailPage inherits Rectangle {
     width: 100%;
@@ -24,11 +25,11 @@ export component DetailPage inherits Rectangle {
         Detail.title-text-width = self._title-text-width;
     }
 
-    background: #0b0f17;
+    background: Theme.bg;
 
     Rectangle {
-        x: 0px; y: 0px; width: parent.width; height: 20px; background: #121a2a;
-        Text { x: 6px; y: 0px; width: parent.width - 12px; height: 20px; text: I18n.tr("视频详情"); color: #7fb0ff; font-size: 12px; vertical-alignment: center; }
+        x: 0px; y: 0px; width: parent.width; height: 20px; background: Theme.surface;
+        Text { x: 6px; y: 0px; width: parent.width - 12px; height: 20px; text: I18n.tr("视频详情"); color: Theme.accent; font-size: Theme.size-md; vertical-alignment: center; }
     }
     body-viewport := Rectangle {
         visible: !Detail.loading && Detail.error == "";
@@ -38,7 +39,7 @@ export component DetailPage inherits Rectangle {
             Rectangle {
                 height: 46px;
                 Rectangle {
-                    x: 0px; y: 0px; width: 64px; height: 45px; background: #121a2a;
+                    x: 0px; y: 0px; width: 64px; height: 45px; background: Theme.surface;
                     if Detail.has-cover: Image {
                         x: 0px; y: 0px; width: parent.width; height: parent.height;
                         source: Detail.cover; image-fit: cover;
@@ -48,13 +49,13 @@ export component DetailPage inherits Rectangle {
                     x: 72px; y: 0px; width: parent.width - 72px; height: 14px; clip: true;
                     title := Text {
                         x: -Detail.title-shift; y: 0px; width: self.preferred-width; height: parent.height;
-                        text: Detail.title; color: #e6ebf5; font-size: 12px; vertical-alignment: center;
+                        text: Detail.title; color: Theme.text-primary; font-size: Theme.size-md; vertical-alignment: center;
                     }
                 }
                 Text {
                     x: 72px; y: 16px; width: parent.width - 72px; height: 12px;
                     text: Detail.bvid; color: #7d8798;
-                    font-family: "Fusion Pixel 10px Prop zh-Hans"; font-size: 10px;
+                    font-family: Theme.font-sm; font-size: Theme.size-sm;
                     vertical-alignment: center; horizontal-alignment: left;
                 }
                 HorizontalLayout {
@@ -62,22 +63,22 @@ export component DetailPage inherits Rectangle {
                     spacing: 3px; alignment: start;
                     for glyph[index] in [Icons.clock, Icons.play, Icons.thumbs-up, Icons.coins, Icons.bookmark, Icons.message-text]: StatItem {
                         icon: glyph; value: Detail.metrics[index]; icon-gap: 1px;
-                        text-size: 8px; text-font: "Fusion Pixel 8px Prop zh-Hans";
+                        text-size: Theme.size-xs; text-font: Theme.font-xs;
                     }
                 }
             }
-            Text { text: Detail.owner; color: #8b95a7; font-family: "Fusion Pixel 10px Prop zh-Hans"; font-size: 10px; overflow: elide; }
+            Text { text: Detail.owner; color: Theme.text-muted; font-family: Theme.font-sm; font-size: Theme.size-sm; overflow: elide; }
             Rectangle { height: 1px; background: #1a2436; }
-            Text { text: I18n.tr("简介"); color: #ffcf6e; font-family: "Fusion Pixel 10px Prop zh-Hans"; font-size: 10px; }
-            Text { text: Detail.desc; color: #cfd8e6; font-family: "Fusion Pixel 10px Prop zh-Hans"; font-size: 10px; wrap: word-wrap; }
+            Text { text: I18n.tr("简介"); color: Theme.gold; font-family: Theme.font-sm; font-size: Theme.size-sm; }
+            Text { text: Detail.desc; color: Theme.text-body; font-family: Theme.font-sm; font-size: Theme.size-sm; wrap: word-wrap; }
             Rectangle { height: 1px; background: #25314a; }
-            Text { text: I18n.tr("评论"); color: #ffcf6e; font-family: "Fusion Pixel 10px Prop zh-Hans"; font-size: 10px; }
+            Text { text: I18n.tr("评论"); color: Theme.gold; font-family: Theme.font-sm; font-size: Theme.size-sm; }
             CommentList {}
         }
     }
     if !Detail.loading && Detail.error == "" && Detail.thumb-h > 0px: Rectangle {
-        x: parent.width - 4px; y: body-viewport.y; width: 4px; height: body-viewport.height; background: #10141c;
-        Rectangle { x: 0px; y: Detail.thumb-y; width: 4px; height: Detail.thumb-h; background: #3a4a66; border-radius: 2px; }
+        x: parent.width - 4px; y: body-viewport.y; width: 4px; height: body-viewport.height; background: Theme.scroll-track;
+        Rectangle { x: 0px; y: Detail.thumb-y; width: 4px; height: Detail.thumb-h; background: Theme.scroll-thumb; border-radius: 2px; }
     }
     if root.visible && Detail.loading: Rectangle {
         x: 6px; y: 24px; width: parent.width - 18px; height: parent.height - 44px; clip: true;
@@ -95,8 +96,7 @@ export component DetailPage inherits Rectangle {
     if Detail.error != "": Text {
         x: 16px; y: 24px; width: parent.width - 32px; height: parent.height - 44px;
         text: Detail.error;
-        color: #9aa6ba; font-size: 12px; wrap: word-wrap;
+        color: Theme.text-secondary; font-size: Theme.size-md; wrap: word-wrap;
         horizontal-alignment: center; vertical-alignment: center;
     }
-
 }

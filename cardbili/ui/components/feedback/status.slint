@@ -1,12 +1,13 @@
 import { Text } from "../base/text.slint";
 // 浮动状态提示显示在内容上方，数秒后自动消失
 import { Status } from "../../state.slint";
+import { Theme } from "../../theme.slint";
 
 export component StatusBar inherits Rectangle {
     width: tb.preferred-width + 24px;
     height: 18px;
     border-radius: 9px;
-    background: #1c2434;
+    background: Theme.toast-bg;
     visible: Status.bar != "";
 
     tb := Text {
@@ -15,7 +16,7 @@ export component StatusBar inherits Rectangle {
         height: parent.height;
         text: Status.bar;
         color: #cdd4e0;
-        font-family: "Fusion Pixel 10px Prop zh-Hans"; font-size: 10px;
+        font-family: Theme.font-sm; font-size: Theme.size-sm;
         vertical-alignment: center;
     }
 

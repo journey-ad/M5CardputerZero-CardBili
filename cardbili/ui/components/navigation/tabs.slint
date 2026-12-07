@@ -1,10 +1,11 @@
 import { HomeTab, MenuPosition } from "../../types.slint";
 // 页签支持顶部横排与两侧竖排
 import { Nav, Meta, Preferences } from "../../state.slint";
+import { Theme } from "../../theme.slint";
 import { Icon, Icons } from "../base/icons.slint";
 
 export component TabBar inherits Rectangle {
-    background: #121a2a;
+    background: Theme.surface;
     property <bool> vertical: Preferences.menu-position != MenuPosition.top;
     property <[image]> icons: [Icons.home, Icons.fire, Icons.rss, Icons.broadcast, Icons.user, Icons.settings-cog];
     property <[HomeTab]> tabs: [HomeTab.recommended, HomeTab.popular, HomeTab.dynamic, HomeTab.live, HomeTab.mine, HomeTab.settings];
@@ -28,13 +29,13 @@ export component TabBar inherits Rectangle {
             : (self.width - 16px - label-width) / 2;
         Icon {
             x: parent.group-x; y: (parent.height - self.height) / 2;
-            source: root.icons[index]; colorize: root.tabs[index] == Nav.tab ? #7fb0ff : #7d8798;
+            source: root.icons[index]; colorize: root.tabs[index] == Nav.tab ? Theme.accent : #7d8798;
         }
         label := Text {
             x: parent.group-x + root.icon-cell + root.icon-gap; y: 0px;
             width: parent.label-width; height: parent.height;
-            text: name; color: root.tabs[index] == Nav.tab ? #7fb0ff : #7d8798;
-            font-size: 12px; vertical-alignment: center;
+            text: name; color: root.tabs[index] == Nav.tab ? Theme.accent : #7d8798;
+            font-size: Theme.size-md; vertical-alignment: center;
         }
     }
 }

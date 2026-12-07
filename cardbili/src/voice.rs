@@ -19,6 +19,8 @@ pub enum Backend {
 }
 
 impl Backend {
+    pub const ALL: [Self; 3] = [Self::Qwen, Self::Doubao, Self::Wechat];
+
     #[cfg(all(target_os = "linux", target_arch = "aarch64"))]
     pub fn id(self) -> &'static str {
         match self {
@@ -26,6 +28,10 @@ impl Backend {
             Self::Doubao => "doubao",
             Self::Wechat => "wechat",
         }
+    }
+
+    pub fn index(self) -> i32 {
+        Self::ALL.iter().position(|backend| *backend == self).unwrap() as i32
     }
 
     pub fn label(self) -> &'static str {
@@ -37,9 +43,7 @@ impl Backend {
     }
 
     pub fn cycle(self, step: i32) -> Self {
-        let all = [Self::Qwen, Self::Doubao, Self::Wechat];
-        let index = all.iter().position(|backend| *backend == self).unwrap() as i32;
-        all[(index + step).rem_euclid(3) as usize]
+        Self::ALL[(self.index() + step).rem_euclid(Self::ALL.len() as i32) as usize]
     }
 }
 
@@ -126,7 +130,11 @@ fn recognize(
         if let Some(json) = recognizer.poll_event(20).map_err(|error| error.to_string())? {
             let event: Event = serde_json::from_str(&json).map_err(|error| error.to_string())?;
             let ended = matches!(event, Event::Ended { .. });
-            if tx.send(crate::Msg::Voice(request, event)).is_err() || ended {
+            if tx
+                .send(crate::Msg::Voice(request, event))
+                .is_err()
+                || ended
+            {
                 return Ok(None);
             }
         }

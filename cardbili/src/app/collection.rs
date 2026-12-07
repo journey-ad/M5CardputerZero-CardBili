@@ -1,9 +1,13 @@
+use super::input::Key;
+use super::navigation::NavCommand;
 use super::*;
 use slint::ComponentHandle as _;
 
 #[derive(Default)]
 pub(super) struct CollectionState {
     pub(super) source: model::VideoSource,
+    pub(super) request: u64,
+    pub(super) dirty: bool,
     pub(super) profile: Option<model::AuthorProfile>,
     pub(super) avatar: Option<slint::Image>,
     pub(super) items: Vec<model::Item>,
@@ -17,6 +21,7 @@ pub(super) struct CollectionState {
     pub(super) selection: i32,
     pub(super) list_scroll: f64,
     pub(super) grid_scroll: f64,
+    pub(super) cover_cancel: tasks::CancelSource,
 }
 
 impl App {
@@ -25,13 +30,13 @@ impl App {
         request: u64,
         result: Result<(model::AuthorProfile, Option<crate::cache::Pixels>), String>,
     ) {
-        if self.page != Page::Collection || request != self.collection_request {
+        if self.nav.page != Page::Collection || request != self.collection.request {
             return;
         }
         match result {
             Ok((profile, raw)) => {
                 self.collection.avatar =
-                    raw.map(|(w, h, pixels)| util::raw_to_image(w, h, &pixels));
+                    raw.map(|(w, h, pixels)| image::raw_to_image(w, h, &pixels));
                 self.collection.profile = Some(profile);
             }
             Err(error) => eprintln!("{error}"),
@@ -44,7 +49,7 @@ impl App {
         loaded_page: u32,
         result: Result<model::VideoPage, String>,
     ) {
-        if self.page != Page::Collection || request != self.collection_request {
+        if self.nav.page != Page::Collection || request != self.collection.request {
             return;
         }
         if loaded_page == self.collection.pending_page {
@@ -58,12 +63,12 @@ impl App {
                     folder.count = total;
                 }
                 if loaded_page == 1 {
-                    self.sel = refresh_first_page(
+                    self.nav.sel = refresh_first_page(
                         &mut self.collection.items,
                         &mut self.collection.covers,
                         &mut self.collection.first_page_size,
                         videos.items,
-                        self.sel,
+                        self.nav.sel,
                     );
                 } else {
                     let mut known: HashSet<String> = self
@@ -82,7 +87,7 @@ impl App {
                         .covers
                         .resize_with(self.collection.items.len(), || None);
                 }
-                let missing = self
+                let missing: Vec<_> = self
                     .collection
                     .items
                     .iter()
@@ -90,7 +95,20 @@ impl App {
                     .filter(|(_, cover)| cover.is_none())
                     .map(|(item, _)| item.clone())
                     .collect();
-                tasks::spawn_covers(crate::app::home::COLLECTION_SOURCE, missing, self.tx.clone());
+                if !missing.is_empty() {
+                    let cancel = if loaded_page == 1 {
+                        self.collection.cover_cancel.next().1
+                    } else {
+                        self.collection.cover_cancel.token()
+                    };
+                    tasks::spawn_covers(
+                        CoverSource::Collection,
+                        self.collection.request,
+                        missing,
+                        cancel,
+                        self.tx.clone(),
+                    );
+                }
                 if loaded_page >= self.collection.page {
                     self.collection.page = loaded_page;
                     self.collection.has_more = videos.has_more;
@@ -101,15 +119,15 @@ impl App {
                 self.collection.error = error;
             }
         }
-        self.collection_dirty = true;
+        self.collection.dirty = true;
     }
 
     pub(super) fn load_author_profile(&self) {
         if let model::VideoSource::Author(owner) = &self.collection.source {
             tasks::load_author_profile(
                 owner.mid.clone(),
-                self.cookies.clone(),
-                self.collection_request,
+                self.account.cookies.clone(),
+                self.collection.request,
                 self.tx.clone(),
             );
         }
@@ -165,27 +183,30 @@ impl App {
         }
     }
 
-    pub(super) fn collection_key(&mut self, k: &str) {
-        if !self.help && self.video_list_key(k, self.collection.items.len()) {
+    pub(super) fn collection_key(&mut self, k: Key) {
+        if self.video_list_key(k, self.collection.items.len()) {
             return;
         }
         match k {
-            "ENTER" => {
-                self.requested_play = self
-                    .collection
-                    .items
-                    .get(self.sel as usize)
-                    .map(|item| item.bvid.clone())
+            Key::Enter => {
+                if let Some(item) = self.collection.items.get(self.nav.sel as usize) {
+                    self.request_nav(NavCommand::Play {
+                        bvid: item.bvid.clone(),
+                        cid: None,
+                        start: 0.0,
+                    });
+                }
             }
-            "SPACE" => {
-                self.requested_detail = self
-                    .collection
-                    .items
-                    .get(self.sel as usize)
-                    .map(|item| (item.bvid.clone(), item.title.clone()))
+            Key::Space => {
+                if let Some(item) = self.collection.items.get(self.nav.sel as usize) {
+                    self.request_nav(NavCommand::Detail {
+                        bvid: item.bvid.clone(),
+                        title: item.title.clone(),
+                    });
+                }
             }
-            "r" => {
-                self.collection_request += 1;
+            Key::Char('r') => {
+                self.collection.request += 1;
                 self.collection.loading = true;
                 self.collection.error.clear();
                 self.collection.pending_page = if self.collection.items.is_empty() {
@@ -196,15 +217,15 @@ impl App {
                 tasks::load_collection(
                     self.collection.source.clone(),
                     self.collection.pending_page,
-                    self.cookies.clone(),
-                    self.collection_request,
+                    self.account.cookies.clone(),
+                    self.collection.request,
                     self.tx.clone(),
                 );
                 if self.collection.profile.is_none() {
                     self.load_author_profile();
                 }
             }
-            "ESC" | "BACKSPACE" => self.go_back = true,
+            Key::Esc | Key::Backspace => self.request_nav(NavCommand::Back),
             _ => {}
         }
     }

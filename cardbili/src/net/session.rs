@@ -110,7 +110,7 @@ pub fn restore() -> Option<String> {
         }
         let session = from_credentials(credentials)?;
         let key = session.key.clone();
-        *CURRENT.lock().unwrap() = Some(session);
+        *CURRENT.lock().unwrap_or_else(|e| e.into_inner()) = Some(session);
         Ok(Some(key))
     })();
     match result {
@@ -125,7 +125,7 @@ pub fn restore() -> Option<String> {
 pub fn accept(mut login: Login) -> Result<String, String> {
     login.credentials.cookies = snapshot(&login.client);
     let key = cookie_header(&login.credentials.cookies);
-    let mut current = CURRENT.lock().unwrap();
+    let mut current = CURRENT.lock().unwrap_or_else(|e| e.into_inner());
     storage::save(&login.credentials).map_err(|error| {
         diagnostics::write(format_args!("[登录] 保存登录态失败: {error}"));
         crate::i18n::tr("登录信息保存失败，请重试").to_string()
@@ -139,7 +139,7 @@ pub fn accept(mut login: Login) -> Result<String, String> {
 }
 
 pub fn client(cookies: &str) -> Result<ureq::Agent, ureq::Error> {
-    let mut current = CURRENT.lock().unwrap();
+    let mut current = CURRENT.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(session) = current.as_mut().filter(|session| session.key == cookies) {
         if !session.initialized {
             session.initialized = true;
@@ -160,7 +160,7 @@ pub fn client(cookies: &str) -> Result<ureq::Agent, ureq::Error> {
 }
 
 pub fn persist(cookies: &str) {
-    let mut current = CURRENT.lock().unwrap();
+    let mut current = CURRENT.lock().unwrap_or_else(|e| e.into_inner());
     let Some(session) = current.as_mut().filter(|session| session.key == cookies) else {
         return;
     };
@@ -170,7 +170,7 @@ pub fn persist(cookies: &str) {
 }
 
 pub fn cookie(cookies: &str, name: &str) -> Option<String> {
-    let current = CURRENT.lock().unwrap();
+    let current = CURRENT.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(session) = current.as_ref().filter(|session| session.key == cookies) {
         return session
             .login
@@ -180,6 +180,12 @@ pub fn cookie(cookies: &str, name: &str) -> Option<String> {
             .map(|cookie| cookie.value().to_string());
     }
     parse_cookies(cookies).remove(name)
+}
+
+pub fn user_id(cookies: &str) -> String {
+    cookie(cookies, "DedeUserID")
+        .filter(|value| !value.is_empty())
+        .unwrap_or_default()
 }
 
 #[cfg(test)]

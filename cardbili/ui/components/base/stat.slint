@@ -1,18 +1,19 @@
 import { Icon } from "icons.slint";
+import { Theme } from "../../theme.slint";
 
 export component StatItem inherits Rectangle {
     in property <image> icon;
     in property <bool> show-icon: true;
     in property <string> value;
     in property <length> icon-gap: 2px;
-    in property <length> text-size: 10px;
-    in property <string> text-font: "Fusion Pixel 10px Prop zh-Hans";
+    in property <length> text-size: Theme.size-sm;
+    in property <string> text-font: Theme.font-sm;
     width: label.x + label.preferred-width;
     height: 12px;
     if root.show-icon: Icon { x: 0px; y: 0px; source: root.icon; }
     label := Text {
         x: root.show-icon ? 12px + root.icon-gap : 0px; y: 0px; height: 12px;
-        text: root.value; color: #8b95a7;
+        text: root.value; color: Theme.text-muted;
         font-family: root.text-font; font-size: root.text-size;
         vertical-alignment: center;
     }

@@ -1,13 +1,14 @@
-use super::{api_err, cache, model, net, Item, Value};
+use super::{api_err, cache, model, net, CachePolicy, Item, Value};
 
 pub fn list(
     page: u32,
     area: &model::LiveArea,
     cookies: Option<&str>,
+    policy: CachePolicy,
 ) -> Result<model::LivePage, String> {
-    let popular = rooms(page, area)?;
+    let popular = rooms(page, area, policy)?;
     let following = if let (1, Some(cookies)) = (page, cookies) {
-        following(area, cookies).unwrap_or_else(|error| {
+        following(area, cookies, policy).unwrap_or_else(|error| {
             crate::diagnostics::write(format_args!("[关注直播] {error}"));
             Vec::new()
         })
@@ -17,7 +18,11 @@ pub fn list(
     Ok(model::LivePage { following, popular })
 }
 
-fn following(area: &model::LiveArea, cookies: &str) -> Result<Vec<Item>, String> {
+fn following(
+    area: &model::LiveArea,
+    cookies: &str,
+    policy: CachePolicy,
+) -> Result<Vec<Item>, String> {
     let mut items = Vec::new();
     let mut known = std::collections::HashSet::new();
     let mut page = 1;
@@ -26,7 +31,7 @@ fn following(area: &model::LiveArea, cookies: &str) -> Result<Vec<Item>, String>
         let url = format!(
             "https://api.live.bilibili.com/xlive/web-ucenter/v1/xfetter/GetWebList?page={page}&page_size=20"
         );
-        let value = cache::api_json(&url, Some(cookies), cache::TTL_LIST)?;
+        let value = cache::api_json(&url, Some(cookies), cache::TTL_LIST, policy)?;
         if value["code"].as_i64() != Some(0) {
             return Err(api_err(crate::i18n::tr("关注直播"), &value));
         }
@@ -68,11 +73,12 @@ fn following_in_area(room: &Value, area: &model::LiveArea) -> bool {
 }
 
 // 分区目录同时保留一级分区与子分区
-pub fn areas() -> Result<Vec<model::LiveArea>, String> {
+pub fn areas(policy: CachePolicy) -> Result<Vec<model::LiveArea>, String> {
     let value = cache::api_json(
         "https://api.live.bilibili.com/room/v1/Area/getList",
         None,
         cache::TTL_LIST,
+        policy,
     )?;
     if value["code"].as_i64() != Some(0) {
         return Err(api_err(crate::i18n::tr("直播分区"), &value));
@@ -105,7 +111,11 @@ pub fn areas() -> Result<Vec<model::LiveArea>, String> {
 }
 
 // 全部直播使用推荐列表，指定分区按人气排序
-fn rooms(page: u32, area: &model::LiveArea) -> Result<model::VideoPage, String> {
+fn rooms(
+    page: u32,
+    area: &model::LiveArea,
+    policy: CachePolicy,
+) -> Result<model::VideoPage, String> {
     let filtered = area.parent_id > 0;
     let url = if filtered {
         format!(
@@ -115,7 +125,7 @@ fn rooms(page: u32, area: &model::LiveArea) -> Result<model::VideoPage, String> 
     } else {
         format!("https://api.live.bilibili.com/room/v1/room/get_user_recommend?page={page}&page_size=20")
     };
-    let value = cache::api_json(&url, None, cache::TTL_LIST)?;
+    let value = cache::api_json(&url, None, cache::TTL_LIST, policy)?;
     if value["code"].as_i64() != Some(0) {
         return Err(api_err(crate::i18n::tr("直播列表"), &value));
     }

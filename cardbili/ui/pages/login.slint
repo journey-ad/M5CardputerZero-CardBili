@@ -1,15 +1,16 @@
 // 登录页：二维码 + 状态提示 + 底部操作
 import { Login, I18n } from "../state.slint";
+import { Theme } from "../theme.slint";
 
 export component LoginPage inherits Rectangle {
     width: 100%;
     height: 100%;
-    background: #0b0f17;
+    background: Theme.bg;
 
-    Text { x: 0px; y: 6px; width: parent.width; text: I18n.tr("扫码登录 Bilibili"); color: #e6ebf5; font-size: 12px; horizontal-alignment: center; }
+    Text { x: 0px; y: 6px; width: parent.width; text: I18n.tr("扫码登录 Bilibili"); color: Theme.text-primary; font-size: Theme.size-md; horizontal-alignment: center; }
     if Login.has-qr: Image {
         x: (parent.width - 110px) / 2; y: 24px; width: 110px; height: 110px;
         source: Login.qr; image-fit: contain;
     }
-    Text { x: 0px; y: parent.height - 34px; width: parent.width; text: Login.qr-status; color: #8b95a7; font-family: "Fusion Pixel 10px Prop zh-Hans"; font-size: 10px; horizontal-alignment: center; }
+    Text { x: 0px; y: parent.height - 34px; width: parent.width; text: Login.qr-status; color: Theme.text-muted; font-family: Theme.font-sm; font-size: Theme.size-sm; horizontal-alignment: center; }
 }

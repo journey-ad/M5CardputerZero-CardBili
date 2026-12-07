@@ -1,21 +1,29 @@
+use super::super::super::input::{Dir, Key};
+use super::super::super::view::EMOJI_STYLE_SAMPLE;
 use super::*;
+use crate::api::translate::Provider;
+use crate::i18n::Language;
+use crate::settings::ScaleAlgorithm;
 use crate::voice::{Backend, Punctuation};
 use slint::SharedString;
 
 impl App {
     pub(super) fn settings_choices(&self, item: SettingsItem) -> (Vec<SharedString>, i32) {
-        let labels = |values: &[&'static str]| {
-            values
-                .iter()
-                .map(|value| crate::i18n::tr(value).into())
-                .collect()
-        };
         match item {
             SettingsItem::MenuPosition => (
-                labels(&["顶部", "左侧", "右侧"]),
+                MenuPosition::ALL
+                    .iter()
+                    .map(|pos| pos.label().into())
+                    .collect(),
                 self.settings.menu_position.index(),
             ),
-            SettingsItem::ListStyle => (labels(&["列表", "3列", "2列"]), self.view.index()),
+            SettingsItem::ListStyle => (
+                VideoLayout::ALL
+                    .iter()
+                    .map(|layout| layout.label().into())
+                    .collect(),
+                self.nav.view.index(),
+            ),
             SettingsItem::DanmakuOpacity => (
                 (0..=10)
                     .map(|value| format!("{}%", value * 10).into())
@@ -23,41 +31,39 @@ impl App {
                 self.settings.danmaku_opacity / 10,
             ),
             SettingsItem::EmojiStyle => (
-                vec!["😀😆😎".into(); 2],
+                vec![EMOJI_STYLE_SAMPLE.into(); 2],
                 i32::from(!self.settings.color_emoji),
             ),
             SettingsItem::Language => (
-                labels(&["简体中文", "English"]),
-                i32::from(self.settings.language == crate::i18n::Language::En),
+                Language::ALL
+                    .iter()
+                    .map(|lang| lang.label().into())
+                    .collect(),
+                self.settings.language.index(),
             ),
             SettingsItem::TitleTranslate => (
-                labels(&["Google", "Bing"]),
-                self.settings.translate_provider,
+                Provider::ALL
+                    .iter()
+                    .map(|provider| provider.label().into())
+                    .collect(),
+                self.settings.translate_provider.index(),
             ),
-            SettingsItem::VoiceBackend => {
-                let all = [Backend::Qwen, Backend::Doubao, Backend::Wechat];
-                (
-                    all.iter().map(|backend| backend.label().into()).collect(),
-                    all.iter()
-                        .position(|backend| *backend == self.settings.voice_backend)
-                        .unwrap() as i32,
-                )
-            }
-            SettingsItem::VoicePunctuation => {
-                let all = [
-                    Punctuation::Full,
-                    Punctuation::OmitTrailing,
-                    Punctuation::Spaces,
-                ];
-                (
-                    all.iter().map(|mode| mode.label().into()).collect(),
-                    all.iter()
-                        .position(|mode| *mode == self.settings.voice_punctuation)
-                        .unwrap() as i32,
-                )
-            }
+            SettingsItem::VoiceBackend => (
+                Backend::ALL
+                    .iter()
+                    .map(|backend| backend.label().into())
+                    .collect(),
+                self.settings.voice_backend.index(),
+            ),
+            SettingsItem::VoicePunctuation => (
+                Punctuation::ALL
+                    .iter()
+                    .map(|mode| mode.label().into())
+                    .collect(),
+                self.settings.voice_punctuation.index(),
+            ),
             SettingsItem::ScaleAlgorithm => (
-                crate::settings::ScaleAlgorithm::ALL
+                ScaleAlgorithm::ALL
                     .iter()
                     .map(|algorithm| algorithm.label().into())
                     .collect(),
@@ -72,24 +78,27 @@ impl App {
             SettingsItem::MenuPosition => {
                 self.settings.menu_position = MenuPosition::from_index(selected)
             }
-            SettingsItem::ListStyle => self.view = VideoLayout::from_index(selected),
+            SettingsItem::ListStyle => self.nav.view = VideoLayout::from_index(selected),
             SettingsItem::DanmakuOpacity => self.settings.danmaku_opacity = selected * 10,
             SettingsItem::EmojiStyle => {
                 self.settings.color_emoji = selected == 0;
-                self.danmaku_view.set_color_emoji(self.settings.color_emoji);
+                self.playback
+                    .danmaku_view
+                    .set_color_emoji(self.settings.color_emoji);
             }
             SettingsItem::Language => {
-                let language = crate::i18n::Language::Zh.cycle(selected);
+                let language = Language::Zh.cycle(selected);
                 self.settings.language = language;
                 crate::app::set_language(&self.ui, language);
-                // 底栏文案按动作缓存，切换语言后需重新生成
-                self.menu_view = None;
-                self.home_dirty = true;
-                self.collection_dirty = true;
+                // 底栏文案按动作缓存，切换语言后重新生成
+                self.status.menu_view = None;
+                self.home.dirty = true;
+                self.collection.dirty = true;
             }
             SettingsItem::TitleTranslate => {
-                self.settings.translate_provider = selected;
-                crate::title_i18n::set_provider(selected);
+                let provider = Provider::from_index(selected);
+                self.settings.translate_provider = provider;
+                crate::title_i18n::set_provider(provider);
             }
             SettingsItem::VoiceBackend => {
                 self.settings.voice_backend = Backend::Qwen.cycle(selected)
@@ -98,44 +107,53 @@ impl App {
                 self.settings.voice_punctuation = Punctuation::Full.cycle(selected)
             }
             SettingsItem::ScaleAlgorithm => {
-                self.settings.scale_algorithm =
-                    crate::settings::ScaleAlgorithm::Neighbor.cycle(selected)
+                self.settings.scale_algorithm = ScaleAlgorithm::Neighbor.cycle(selected)
             }
             _ => unreachable!(),
         }
         self.settings_changed = true;
     }
 
-    pub(in crate::app) fn settings_choice_key(&mut self, key: &str) {
-        let panel = self.ui.global::<crate::SettingsChoice>();
-        let selected = panel.get_selected();
-        let count = panel.get_options().row_count() as i32;
-        match key {
-            "UP" | "f" | "w" | "LEFT" | "z" | "BACKTAB" => {
-                panel.set_selected((selected - 1).rem_euclid(count));
-            }
-            "DOWN" | "x" | "s" | "RIGHT" | "c" | "TAB" => {
-                panel.set_selected((selected + 1).rem_euclid(count));
-            }
-            "ENTER" | "SPACE" | "7" => {
-                let item = panel.get_item();
-                let changed = selected != panel.get_current();
-                panel.set_open(false);
-                if changed {
-                    self.apply_settings_choice(item, selected);
-                }
-                return;
-            }
-            "ESC" | "ESC_HOLD" | "BACKSPACE" | "8" => {
-                panel.set_open(false);
-                return;
-            }
-            _ => return,
+    pub(in crate::app) fn step_settings_choice(&mut self, step: i32) {
+        let Some(choice) = self.overlays.settings_choice.as_mut() else {
+            return;
+        };
+        let count = choice.options.len() as i32;
+        if count <= 0 {
+            return;
         }
-        panel.set_first(ensure_visible(
-            panel.get_first() as usize,
-            panel.get_selected() as usize,
-            panel.get_visible_count() as usize,
-        ) as i32);
+        choice.selected = (choice.selected + step).rem_euclid(count);
+        let visible = choice.options.len().min(4);
+        choice.first = ensure_visible(choice.first, choice.selected as usize, visible);
+    }
+
+    pub(in crate::app) fn choose_settings_option(&mut self, index: i32) {
+        if let Some(choice) = self.overlays.settings_choice.as_mut() {
+            choice.selected = index;
+        }
+        self.confirm_settings_choice();
+    }
+
+    pub(in crate::app) fn confirm_settings_choice(&mut self) {
+        let Some(choice) = self.overlays.settings_choice.take() else {
+            return;
+        };
+        if choice.selected != choice.current {
+            self.apply_settings_choice(choice.item, choice.selected);
+        }
+    }
+
+    pub(in crate::app) fn close_settings_choice(&mut self) {
+        self.overlays.settings_choice = None;
+    }
+
+    pub(in crate::app) fn settings_choice_key(&mut self, key: Key) {
+        match key {
+            Key::Dir(Dir::Up | Dir::Left) | Key::Backtab => self.step_settings_choice(-1),
+            Key::Dir(Dir::Down | Dir::Right) | Key::Tab => self.step_settings_choice(1),
+            Key::Enter | Key::Space | Key::Slot(3) => self.confirm_settings_choice(),
+            Key::Esc | Key::Backspace | Key::Slot(4) => self.close_settings_choice(),
+            _ => {}
+        }
     }
 }

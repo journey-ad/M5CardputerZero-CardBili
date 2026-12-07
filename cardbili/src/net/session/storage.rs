@@ -7,7 +7,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 
 fn path() -> PathBuf {
-    crate::util::config_dir().join("auth.dat")
+    crate::paths::config_dir().join("auth.dat")
 }
 
 const STORAGE_MAGIC: &[u8; 4] = b"CBAU";
@@ -17,7 +17,7 @@ const MASTER_KEY_LEN: usize = 32;
 const STORAGE_AAD: &[u8] = b"cardbili.auth.v2";
 
 fn master_key_path() -> PathBuf {
-    crate::util::state_dir().join("master.key")
+    crate::paths::state_dir().join("master.key")
 }
 
 // 以仅本人可读的权限写入文件，Windows 依赖用户目录自身的访问控制

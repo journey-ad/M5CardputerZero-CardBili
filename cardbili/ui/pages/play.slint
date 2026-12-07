@@ -5,7 +5,10 @@ import { TripleAnimation } from "../components/player/triple.slint";
 import { PlaybackBar } from "../components/player/controls.slint";
 import { SuperChatDialog } from "../components/live/superchat.slint";
 import { Icon, Icons } from "../components/base/icons.slint";
-import { Player, Status, Danmaku, Preferences, SuperChat, I18n, TrackMenu, MeterSample } from "../state.slint";
+import { TrackMenu } from "../types.slint";
+import { Player, Status, Danmaku, Preferences, SuperChat, I18n, MeterSample } from "../state.slint";
+import { Theme } from "../theme.slint";
+
 // 更多菜单里的单行按钮
 component MenuEntry inherits Rectangle {
     in property <image> icon;
@@ -26,14 +29,14 @@ component MenuEntry inherits Rectangle {
     Text {
         x: 26px; y: 0px; width: parent.width - (root.dropdown ? 114px : 46px); height: parent.height;
         text: root.text; color: root.selected ? #cfe0ff : #d7e0ee;
-        font-family: "Fusion Pixel 10px Prop zh-Hans"; font-size: 10px;
+        font-family: Theme.font-sm; font-size: Theme.size-sm;
         vertical-alignment: center; overflow: elide;
     }
     if root.state != "": Text {
         x: parent.width - (root.dropdown ? 104px : 34px); y: 0px;
         width: root.dropdown ? 90px : 28px; height: parent.height;
         text: root.state; color: #8fa0b8;
-        font-family: "Fusion Pixel 10px Prop zh-Hans"; font-size: 10px;
+        font-family: Theme.font-sm; font-size: Theme.size-sm;
         horizontal-alignment: right; vertical-alignment: center; overflow: elide;
     }
     if root.dropdown: Image {
@@ -50,12 +53,12 @@ component StatRow inherits Rectangle {
     height: 14px;
     Text {
         x: 0px; y: 0px; width: 56px; height: 14px; text: root.label; color: #ffffff;
-        font-family: "Fusion Pixel 10px Prop zh-Hans"; font-size: 10px;
+        font-family: Theme.font-sm; font-size: Theme.size-sm;
         horizontal-alignment: right; vertical-alignment: center;
     }
     Text {
         x: 60px; y: 0px; width: parent.width - 64px; height: 14px; text: root.value; color: #ffffff;
-        font-family: "Fusion Pixel 10px Prop zh-Hans"; font-size: 10px;
+        font-family: Theme.font-sm; font-size: Theme.size-sm;
         horizontal-alignment: left; vertical-alignment: center; overflow: elide;
     }
 }
@@ -68,7 +71,7 @@ component StatMeter inherits Rectangle {
     height: 14px;
     Text {
         x: 0px; y: 0px; width: 56px; height: 14px; text: root.label; color: #ffffff;
-        font-family: "Fusion Pixel 10px Prop zh-Hans"; font-size: 10px;
+        font-family: Theme.font-sm; font-size: Theme.size-sm;
         horizontal-alignment: right; vertical-alignment: center;
     }
     Rectangle {
@@ -84,7 +87,7 @@ component StatMeter inherits Rectangle {
     }
     Text {
         x: parent.width - 66px; y: 0px; width: 64px; height: 14px; text: root.value; color: #ffffff;
-        font-family: "Fusion Pixel 10px Prop zh-Hans"; font-size: 10px;
+        font-family: Theme.font-sm; font-size: Theme.size-sm;
         horizontal-alignment: right; vertical-alignment: center; overflow: elide;
     }
 }
@@ -117,13 +120,13 @@ export component PlayPage inherits Rectangle {
         height: max(16px, loading-text.preferred-height);
         loading-text := Text {
             width: parent.width - root.loading-dots-width; height: parent.height;
-            text: Status.status; color: #9aa6ba; wrap: word-wrap;
+            text: Status.status; color: Theme.text-secondary; wrap: word-wrap;
             horizontal-alignment: center;
-            font-size: 12px; vertical-alignment: center;
+            font-size: Theme.size-md; vertical-alignment: center;
         }
         for index in 3: Rectangle {
             x: loading-text.width + 6px + index * 3px; y: parent.height / 2 + 3px;
-            width: 1px; height: 1px; background: #9aa6ba;
+            width: 1px; height: 1px; background: Theme.text-secondary;
             visible: index < Status.loading-dots;
         }
     }
@@ -135,7 +138,7 @@ export component PlayPage inherits Rectangle {
         x: (root.width - self.width) / 2; y: (root.height - self.height) / 2;
         width: 32px; height: 32px; background: #00000070; border-radius: 16px;
         Icon { x: 6px; y: 4px; width: 24px; height: 24px; source: Icons.play; colorize: #ffffffee; }
-        TouchArea { clicked => { Player.key("SPACE"); } }
+        TouchArea { clicked => { Player.toggle-play(); } }
     }
 
     Rectangle {
@@ -144,43 +147,49 @@ export component PlayPage inherits Rectangle {
         Rectangle {
             x: 0px; y: 0px; width: Player.live ? parent.width - online.preferred-width - 26px - root.audience-width : parent.width - 6px; height: 20px; clip: true;
             if Player.ptitle-marquee: Text {
-                x: -Player.ptitle-shift; y: 0px; height: 20px; text: Player.ptitle; color: #e6ebf5;
-                font-family: "Fusion Pixel 10px Prop zh-Hans"; font-size: 10px; vertical-alignment: center;
+                x: -Player.ptitle-shift; y: 0px; height: 20px; text: Player.ptitle; color: Theme.text-primary;
+                font-family: Theme.font-sm; font-size: Theme.size-sm; vertical-alignment: center;
             }
             if !Player.ptitle-marquee: Text {
-                x: 6px; y: 0px; width: parent.width - 6px; height: 20px; text: Player.ptitle; color: #e6ebf5;
-                font-family: "Fusion Pixel 10px Prop zh-Hans"; font-size: 10px; vertical-alignment: center; overflow: elide;
+                x: 6px; y: 0px; width: parent.width - 6px; height: 20px; text: Player.ptitle; color: Theme.text-primary;
+                font-family: Theme.font-sm; font-size: Theme.size-sm; vertical-alignment: center; overflow: elide;
             }
         }
     }
 
     title-measure := Text {
         visible: false; text: Player.ptitle;
-        font-family: "Fusion Pixel 10px Prop zh-Hans"; font-size: 10px;
+        font-family: Theme.font-sm; font-size: Theme.size-sm;
     }
     online := Text {
         x: root.width - self.preferred-width - 6px; y: 0px; height: 20px;
-        text: Player.watching; color: #9aa6ba;
-        font-family: "Fusion Pixel 10px Prop zh-Hans"; font-size: 10px;
+        text: Player.watching; color: Theme.text-secondary;
+        font-family: Theme.font-sm; font-size: Theme.size-sm;
         vertical-alignment: center;
         visible: root.show-controls && (Player.live || title-measure.preferred-width + self.preferred-width + 18px <= root.width);
     }
     if Player.live && root.show-controls && Player.watching != "": Icon {
         x: online.x - 15px; y: 4px;
-        source: Icons.hot; colorize: #9aa6ba;
+        source: Icons.hot; colorize: Theme.text-secondary;
     }
     audience := Text {
         x: online.x - 21px - self.preferred-width; y: 0px; height: 20px;
-        text: Player.live-audience; color: #9aa6ba;
-        font-family: "Fusion Pixel 10px Prop zh-Hans"; font-size: 10px;
+        text: Player.live-audience; color: Theme.text-secondary;
+        font-family: Theme.font-sm; font-size: Theme.size-sm;
         vertical-alignment: center;
         visible: Player.live && root.show-controls && Player.live-audience != "";
     }
     if Player.live && root.show-controls && Player.live-audience != "": Icon {
         x: audience.x - 15px; y: 4px;
-        source: Icons.eye-minimal; colorize: #9aa6ba;
+        source: Icons.eye-minimal; colorize: Theme.text-secondary;
     }
-    TouchArea { x: 0px; y: 0px; width: parent.width; height: 20px; enabled: root.show-controls; clicked => { Player.key(Player.live ? "SPACE" : "p"); } }
+    TouchArea {
+        x: 0px; y: 0px; width: parent.width; height: 20px;
+        enabled: root.show-controls;
+        clicked => {
+            if (Player.live) { Player.toggle-play(); } else { Player.open-sections(); }
+        }
+    }
 
     PlaybackBar {
         visible: root.show-controls;
@@ -193,7 +202,7 @@ export component PlayPage inherits Rectangle {
         Text {
             width: parent.width; height: parent.height;
             text: Player.reconnect-text; color: #cdd4e0;
-            font-family: "Fusion Pixel 10px Prop zh-Hans"; font-size: 10px;
+            font-family: Theme.font-sm; font-size: Theme.size-sm;
             horizontal-alignment: center; vertical-alignment: center;
         }
     }
@@ -208,7 +217,7 @@ export component PlayPage inherits Rectangle {
             x: 6px; y: 3px; width: parent.width - 12px; height: parent.height - 6px;
             text: Player.subtitle-text; color: #ffffff; wrap: word-wrap;
             horizontal-alignment: center; vertical-alignment: center;
-            font-family: "Fusion Pixel 10px Prop zh-Hans"; font-size: 10px;
+            font-family: Theme.font-sm; font-size: Theme.size-sm;
         }
     }
     // 技术统计半透明蒙层
@@ -228,12 +237,12 @@ export component PlayPage inherits Rectangle {
     if Player.menu-open: Rectangle {
         x: 0px; y: 0px; width: parent.width; height: parent.height;
         background: #00000066;
-        TouchArea { clicked => { Player.key("menu:close"); } }
+        TouchArea { clicked => { Player.close-menu(); } }
         Rectangle {
             x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
             width: 220px;
             height: (Player.track-menu != TrackMenu.closed ? max(1, Player.track-visible-count) : Player.menu-items.length) * 18px + 38px;
-            background: #1c2434; border-radius: 4px; border-width: 1px; border-color: #47566e;
+            background: Theme.toast-bg; border-radius: 4px; border-width: 1px; border-color: #47566e;
             if Player.track-menu == TrackMenu.closed: VerticalLayout {
                 padding: 4px; spacing: 0px;
                 Rectangle {
@@ -241,21 +250,21 @@ export component PlayPage inherits Rectangle {
                     Text {
                         x: 6px; y: 0px; width: parent.width - 12px; height: parent.height;
                         text: I18n.tr("更多功能"); color: #7d8ea8;
-                        font-family: "Fusion Pixel 10px Prop zh-Hans"; font-size: 10px;
+                        font-family: Theme.font-sm; font-size: Theme.size-sm;
                         vertical-alignment: center;
                     }
                 }
                 for item[index] in Player.menu-items: MenuEntry {
                     icon: item.icon; text: item.label; state: item.value;
                     dropdown: item.dropdown; cursor: Player.menu-index == index;
-                    clicked => { Player.key("menu:" + item.action); }
+                    clicked => { Player.menu-action(item.action); }
                 }
                 Rectangle {
                     height: 14px;
                     Text {
                         x: 6px; y: 0px; width: parent.width - 12px; height: parent.height;
                         text: I18n.tr("↑↓ 选择  Enter 展开  Esc 关闭"); color: #66788f;
-                        font-family: "Fusion Pixel 10px Prop zh-Hans"; font-size: 10px;
+                        font-family: Theme.font-sm; font-size: Theme.size-sm;
                         vertical-alignment: center;
                     }
                 }
@@ -268,7 +277,7 @@ export component PlayPage inherits Rectangle {
                         x: 6px; y: 0px; width: parent.width - 12px; height: parent.height;
                         text: Player.track-title;
                         color: #7d8ea8;
-                        font-family: "Fusion Pixel 10px Prop zh-Hans"; font-size: 10px;
+                        font-family: Theme.font-sm; font-size: Theme.size-sm;
                         vertical-alignment: center;
                     }
                 }
@@ -279,12 +288,12 @@ export component PlayPage inherits Rectangle {
                         icon: Player.track-icon; text: label;
                         selected: Player.track-menu != TrackMenu.favorite && (Player.track-menu == TrackMenu.subtitle ? Player.subtitle-selected : Player.audio-selected) == index;
                         cursor: Player.menu-sub-index == index;
-                        clicked => { Player.key(Player.track-action + index); }
+                        clicked => { Player.select-track(Player.track-menu, index); }
                     }
                     if Player.track-labels.length == 0: Text {
                         width: parent.width; height: parent.height;
                         text: Player.favorite-loading ? I18n.tr("加载中…") : I18n.tr("暂无收藏夹");
-                        color: #7d8ea8; font-size: 10px;
+                        color: #7d8ea8; font-size: Theme.size-sm;
                         horizontal-alignment: center; vertical-alignment: center;
                     }
                 }
@@ -293,7 +302,7 @@ export component PlayPage inherits Rectangle {
                     Text {
                         x: 6px; y: 0px; width: parent.width - 12px; height: parent.height;
                         text: I18n.tr("↑↓ 选择  Enter 确认  Esc 返回"); color: #66788f;
-                        font-family: "Fusion Pixel 10px Prop zh-Hans"; font-size: 10px;
+                        font-family: Theme.font-sm; font-size: Theme.size-sm;
                         vertical-alignment: center;
                     }
                 }

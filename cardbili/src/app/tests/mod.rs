@@ -1,3 +1,4 @@
+mod architecture;
 mod interaction;
 mod layout;
 mod menus;
@@ -30,7 +31,7 @@ struct Harness {
     app: App,
     window: Rc<MinimalSoftwareWindow>,
     messages: mpsc::Receiver<Msg>,
-    keys: mpsc::Receiver<String>,
+    keys: mpsc::Receiver<InputEvent>,
     _volume: mpsc::Receiver<crate::player::volume::Change>,
 }
 
@@ -44,11 +45,13 @@ impl Harness {
         super::connect_ui(&ui, tx.clone(), key_tx);
         let (volume, volume_rx) = mpsc::sync_channel(8);
         let mut app = App::with_state(ui, tx, Settings::default(), None, volume);
-        app.loaded = [true; 6];
-        app.has_more = [false; 6];
-        app.acct_loaded = true;
+        for source in FeedSource::ALL {
+            app.home.feeds[source].loaded = true;
+            app.home.feeds[source].has_more = false;
+        }
+        app.account.loaded = true;
         app.favorites.loaded = true;
-        app.loading = false;
+        app.home.loading = false;
         Self {
             app,
             window,
@@ -59,17 +62,18 @@ impl Harness {
     }
 
     fn key(&mut self, key: &str) {
-        self.app.handle_key(key.into());
+        let event = InputEvent::from_script(key).unwrap_or_else(|| panic!("未知按键 {key}"));
+        self.app.handle_input(event);
     }
 
     fn sync(&mut self) {
-        self.app.cache_checked = Some(Instant::now());
+        self.app.status.cache_checked = Some(Instant::now());
         self.app.sync_view();
     }
 
     fn dispatch_callbacks(&mut self) {
-        while let Ok(key) = self.keys.try_recv() {
-            self.app.handle_key(key);
+        while let Ok(event) = self.keys.try_recv() {
+            self.app.handle_input(event);
         }
         while let Ok(message) = self.messages.try_recv() {
             self.app.handle_message(message);
@@ -97,10 +101,11 @@ impl Harness {
     }
 
     fn videos(&mut self, count: usize) {
-        let source = self.app.tab.index();
-        self.app.lists[source] = (0..count).map(|i| item(&format!("BV{i}"))).collect();
-        self.app.covers[source] = vec![None; count];
-        self.app.home_dirty = true;
+        let source = list_source(self.app.nav.tab, self.app.nav.mine_feed).unwrap();
+        self.app.home.feeds[source].items =
+            (0..count).map(|i| item(&format!("BV{i}"))).collect();
+        self.app.home.feeds[source].covers = vec![None; count];
+        self.app.home.dirty = true;
     }
 }
 

@@ -1,28 +1,16 @@
-// macOS 预览窗口的鼠标兼容层：把底栏槽位点击翻译成数字键，业务层只接收键盘事件
+// 桌面预览窗口的鼠标兼容层：把底栏槽位点击映射为 0..4 槽位下标
 
 const BAR_HEIGHT: f32 = 20.0;
 const SLOT_HALF_WIDTH: f32 = 27.0;
+const SLOT_CENTERS: [f32; 5] = [49.0, 106.0, 162.0, 217.0, 275.0];
 
-struct Slot {
-    center: f32,
-    key: &'static str,
-}
-
-const BOTTOM_SLOTS: [Slot; 5] = [
-    Slot { center: 49.0, key: "4" },
-    Slot { center: 106.0, key: "5" },
-    Slot { center: 162.0, key: "6" },
-    Slot { center: 217.0, key: "7" },
-    Slot { center: 275.0, key: "8" },
-];
-
-/// 窗口逻辑坐标命中底栏槽位时返回对应数字键
-pub fn bottom_bar_key(x: f32, y: f32, view_height: f32) -> Option<&'static str> {
+/// 窗口逻辑坐标命中底栏槽位时返回对应槽位下标（0..=4）
+pub fn bottom_bar_slot(x: f32, y: f32, view_height: f32) -> Option<u8> {
     if y < view_height - BAR_HEIGHT {
         return None;
     }
-    BOTTOM_SLOTS
+    SLOT_CENTERS
         .iter()
-        .find(|slot| (x - slot.center).abs() <= SLOT_HALF_WIDTH)
-        .map(|slot| slot.key)
+        .position(|center| (x - center).abs() <= SLOT_HALF_WIDTH)
+        .map(|index| index as u8)
 }

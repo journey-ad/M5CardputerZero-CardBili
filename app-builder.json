@@ -1,6 +1,6 @@
 {
   "package_name": "cardbili",
-  "version": "0.2.5",
+  "version": "0.3.0",
   "app_name": "CardBili",
   "bin_name": "M5CardputerZero-CardBili",
   "description": "Third-party Bilibili client for Cardputer Zero with video, live streaming, comments and danmaku",

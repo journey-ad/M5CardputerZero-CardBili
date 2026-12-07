@@ -1,6 +1,7 @@
 import { Text } from "../base/text.slint";
 // 选中项到达可视区边缘时滚动列表
 import { Nav, ListModel, I18n } from "../../state.slint";
+import { Theme } from "../../theme.slint";
 import { Icons } from "../base/icons.slint";
 import { HomeTab, Page } from "../../types.slint";
 import { StatItem } from "../base/stat.slint";
@@ -16,23 +17,23 @@ export component ListView inherits Rectangle {
     for header in ListModel.headers: Text {
         x: 8px; y: header.top * 1px - root.top + (root.live ? 4px : 0px);
         width: parent.width - 16px; height: ListModel.header-height - (root.live ? 6px : 0px);
-        text: header.title; color: #8b95a7;
-        font-family: root.live ? "Fusion Pixel 12px Prop zh-Hans" : "Fusion Pixel 10px Prop zh-Hans";
-        font-size: root.live ? 12px : 10px;
+        text: header.title; color: Theme.text-muted;
+        font-family: root.live ? Theme.font-md : Theme.font-sm;
+        font-size: root.live ? Theme.size-md : Theme.size-sm;
         vertical-alignment: center;
     }
     for row[i] in ListModel.rows: Rectangle {
         x: 0px; y: ListModel.row-tops[i] * 1px - root.top;
         width: parent.width; height: ListModel.row-height;
-        background: i == Nav.sel ? #1f2b45 : transparent;
+        background: i == Nav.sel ? Theme.selected-bg : transparent;
         Rectangle { y: parent.height - 1px; width: parent.width; height: 1px; background: #151d2c; }
         Rectangle {
             x: 8px; y: 1px; width: parent.width - 16px; height: 17px; clip: true;
             Text {
                 x: i == Nav.sel && ListModel.title-marquee ? -ListModel.title-shift : 0px;
                 width: i == Nav.sel && ListModel.title-marquee ? self.preferred-width : parent.width;
-                height: 17px; text: row.title; color: #e6ebf5;
-                font-size: 12px; vertical-alignment: center; overflow: elide;
+                height: 17px; text: row.title; color: Theme.text-primary;
+                font-size: Theme.size-md; vertical-alignment: center; overflow: elide;
             }
         }
         HorizontalLayout {
@@ -47,14 +48,14 @@ export component ListView inherits Rectangle {
         Text {
             x: 8px; y: 17px; width: parent.width - 16px; height: 12px;
             visible: root.show-author;
-            text: row.author; color: #8b95a7;
-            font-family: "Fusion Pixel 10px Prop zh-Hans"; font-size: 10px;
+            text: row.author; color: Theme.text-muted;
+            font-family: Theme.font-sm; font-size: Theme.size-sm;
             horizontal-alignment: right; vertical-alignment: center;
         }
         if row.date != "": Text {
             x: 8px; y: 29px; width: parent.width - 16px; height: 12px;
-            text: I18n.tr("添加于 ") + row.date; color: #8b95a7;
-            font-family: "Fusion Pixel 10px Prop zh-Hans"; font-size: 10px;
+            text: I18n.tr("添加于 ") + row.date; color: Theme.text-muted;
+            font-family: Theme.font-sm; font-size: Theme.size-sm;
             vertical-alignment: center;
         }
     }

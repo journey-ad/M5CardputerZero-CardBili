@@ -1,122 +1,220 @@
+use super::navigation::{NavCommand, PostLoginTarget};
 use super::*;
 use slint::ComponentHandle as _;
+use std::ops::{Index, IndexMut};
 
-pub(super) struct App {
-    pub(super) volume_queue: mpsc::SyncSender<player::volume::Change>,
-    pub(super) history: history::History,
-    pub(super) controls: playback::Controls,
-    pub(super) comment_page: comments::Comments,
-    pub(super) composer: compose::Composer,
-    pub(super) voice: Option<crate::voice::Session>,
-    pub(super) danmaku_hold: Option<(Instant, bool)>, // 按下时间、松开时是否切换弹幕
-    pub(super) sections: sections::Sections,
-    pub(super) requested_cid: Option<i64>,
-    pub(super) play_start: f64,
-    pub(super) comments_request: u64,
-    pub(super) requested_comments: Option<i64>,
-    pub(super) ui: AppWindow,
-    pub(super) tx: mpsc::Sender<Msg>,
+/// 账号会话、个人资料与登录二维码请求状态
+#[derive(Default)]
+pub(super) struct AccountState {
     pub(super) cookies: Option<String>,
     pub(super) mid: String,
-    pub(super) ph: slint::Image,
+    pub(super) profile: Option<model::Account>,
+    pub(super) avatar: Option<slint::Image>,
+    pub(super) loaded: bool,
+    pub(super) dirty: bool,
+    pub(super) request: u64,
+    pub(super) login_request: u64,
+}
+
+/// 页面路由、返回栈与登录回跳目标
+pub(super) struct NavigationState {
     pub(super) page: Page,
     pub(super) tab: HomeTab,
-    pub(super) settings: Settings,
-    pub(super) cache_checked: Option<Instant>,
-    pub(super) confirmation: Option<confirmation::Action>,
-    pub(super) cdn_request: std::sync::Arc<std::sync::atomic::AtomicU64>,
+    pub(super) mine_feed: Option<FeedSource>,
     pub(super) view: VideoLayout,
-    pub(super) help: bool,
     pub(super) sel: i32,
-    pub(super) lists: Vec<Vec<model::Item>>,
-    pub(super) covers: Vec<Vec<Option<slint::Image>>>,
-    pub(super) covers_started: [bool; 6],
-    pub(super) loaded: [bool; 6],
-    pub(super) pages: [usize; 6],
-    pub(super) first_page_sizes: [usize; 6],
-    pub(super) has_more: [bool; 6],
-    pub(super) loading_more: [bool; 6],
-    pub(super) mine_detail: i32,
-    pub(super) acct: Option<model::Account>,
-    pub(super) avatar_img: Option<slint::Image>,
-    pub(super) acct_loaded: bool,
-    pub(super) account_dirty: bool,
-    pub(super) home_dirty: bool,
-    pub(super) home_view: Option<(usize, VideoLayout, Page, usize, MenuPosition)>,
-    pub(super) menu_view: Option<[Option<menu::Action>; 5]>,
-    pub(super) player: Option<player::Player>,
-    pub(super) playback_display: playback::PlaybackDisplay,
-    pub(super) frames_in_seg: u64,
-    pub(super) gen: u64,
-    pub(super) danmaku: Option<danmaku::Engine>,
-    pub(super) danmaku_view: DanmakuView,
-    pub(super) status: String,
-    pub(super) status_detail: String,
-    pub(super) loading: bool,
-    pub(super) detail_bvid: String,
-    pub(super) detail_request: u64,
-    pub(super) detail_display: Option<DetailDisplay>,
-    pub(super) play_request: u64,
-    pub(super) current_play: Option<model::PlayInfo>,
-    pub(super) requested_play: Option<String>,
-    pub(super) requested_live: Option<u64>,
-    pub(super) live_list: home::LiveState,
-    pub(super) live: Option<model::LiveInfo>,
-    pub(super) live_recovery: playback::LiveRecovery,
-    pub(super) live_danmaku: Option<crate::live_danmaku::Connection>,
-    pub(super) live_engine: danmaku::LiveEngine,
-    pub(super) super_chat: crate::super_chat::State,
-    pub(super) requested_uploader: Option<model::Owner>,
-    pub(super) requested_related: Option<String>,
-    pub(super) requested_login: bool,
-    pub(super) login_request: u64,
-    pub(super) login_uploader: Option<model::Owner>,
-    pub(super) history_cursor: model::HistoryCursor,
-    pub(super) history_request: u64,
-    pub(super) dynamic_offset: String,
-    pub(super) dynamic_request: u64,
-    pub(super) following: following::FollowingState,
-    pub(super) following_request: u64,
-    pub(super) requested_following: bool,
-    pub(super) login_following: bool,
-    pub(super) favorites: favorites::Favorites,
-    pub(super) requested_favorites: bool,
-    pub(super) requested_folder: Option<model::FavoriteFolder>,
-    pub(super) requested_watch_later: bool,
-    pub(super) requested_home_list: Option<usize>,
-    pub(super) requested_about: bool,
-    pub(super) login_favorites: bool,
-    pub(super) collection: CollectionState,
-    pub(super) collection_request: u64,
-    pub(super) collection_dirty: bool,
+    pub(super) pending: Option<NavCommand>,
+    pub(super) post_login: Option<PostLoginTarget>,
     pub(super) back_stack: Vec<BackTarget>,
+    pub(super) about_scroll: f64,
+}
+
+/// 单个视频数据源的完整列表、封面与分页状态
+pub(super) struct FeedSlot {
+    pub(super) items: Vec<model::Item>,
+    pub(super) covers: Vec<Option<slint::Image>>,
+    pub(super) covers_started: bool,
+    pub(super) loaded: bool,
+    pub(super) page: usize,
+    pub(super) first_page_size: usize,
+    pub(super) has_more: bool,
+    pub(super) loading_more: bool,
+    pub(super) request: u64,
+    pub(super) cover_cancel: tasks::CancelSource,
+}
+
+impl Default for FeedSlot {
+    fn default() -> Self {
+        Self {
+            items: Vec::new(),
+            covers: Vec::new(),
+            covers_started: false,
+            loaded: false,
+            page: 1,
+            first_page_size: 0,
+            has_more: true,
+            loading_more: false,
+            request: 0,
+            cover_cancel: tasks::CancelSource::default(),
+        }
+    }
+}
+
+impl FeedSlot {
+    pub(super) fn reset_content(&mut self) {
+        self.cover_cancel.cancel();
+        self.items.clear();
+        self.covers.clear();
+        self.covers_started = false;
+        self.loaded = false;
+        self.page = 1;
+        self.first_page_size = 0;
+        self.has_more = true;
+        self.loading_more = false;
+    }
+}
+
+/// 按强类型 `FeedSource` 索引的五个视频流槽位
+#[derive(Default)]
+pub(super) struct FeedSlots([FeedSlot; FeedSource::COUNT]);
+
+impl Index<FeedSource> for FeedSlots {
+    type Output = FeedSlot;
+
+    fn index(&self, source: FeedSource) -> &Self::Output {
+        &self.0[source.slot()]
+    }
+}
+
+impl IndexMut<FeedSource> for FeedSlots {
+    fn index_mut(&mut self, source: FeedSource) -> &mut Self::Output {
+        &mut self.0[source.slot()]
+    }
+}
+
+/// 首页视频流、分页游标与网格/列表滚动视口状态
+pub(super) struct HomeState {
+    pub(super) feeds: FeedSlots,
+    pub(super) live: home::LiveState,
+    pub(super) dynamic_offset: String,
+    pub(super) history_cursor: model::HistoryCursor,
+    pub(super) loading: bool,
+    pub(super) dirty: bool,
+    pub(super) synced_view: Option<(CoverSource, VideoLayout, Page, usize, MenuPosition)>,
     pub(super) row_tops: Vec<f32>,
     pub(super) list_scroll: f64,
     pub(super) grid_scroll: f64,
-    pub(super) scroll_context: Option<(i32, VideoLayout, Page, MenuPosition)>,
-    pub(super) about_scroll: f64,
-    pub(super) requested_detail: Option<(String, String)>,
-    pub(super) detail_scroll: f64,
-    pub(super) detail_maxv: f64,
-    pub(super) marq_t: f64,
+    pub(super) scroll_context: Option<(CoverSource, VideoLayout, Page, MenuPosition)>,
+    pub(super) settings_first_line: usize,
+}
+
+/// 视频详情与评论页状态
+#[derive(Default)]
+pub(super) struct DetailState {
+    pub(super) bvid: String,
+    pub(super) request: u64,
+    pub(super) loading: bool,
+    pub(super) display: Option<DetailDisplay>,
+    pub(super) scroll: f64,
+    pub(super) max_scroll: f64,
+    pub(super) comments: comments::Comments,
+    pub(super) comments_request: u64,
+}
+
+/// 点播与直播播放会话状态
+pub(super) struct PlaybackState {
+    pub(super) player: Option<player::Player>,
+    pub(super) request: u64,
+    pub(super) gen: u64,
+    pub(super) session: playback::PlaybackSession,
+    pub(super) start_at: f64,
+    pub(super) frames_in_seg: u64,
+    pub(super) latest_frame: Option<(u64, player::VideoFrame)>,
+    pub(super) has_frame: bool,
+    pub(super) last_frame_image: Option<slint::Image>,
+    pub(super) seek_pending: Option<f64>,
+    pub(super) seek_deadline: Option<Instant>,
+    pub(super) controls: playback::Controls,
+    pub(super) controls_visible: bool,
+    pub(super) display: playback::PlaybackDisplay,
+    pub(super) stats: playback::stats::StatsState,
+    pub(super) danmaku_view: DanmakuView,
+    pub(super) volume_queue: mpsc::SyncSender<player::volume::Change>,
+    pub(super) history_reporter: history::History,
+}
+
+impl PlaybackState {
+    pub(in crate::app) fn enter_vod(&mut self, info: model::PlayInfo) {
+        self.session = playback::PlaybackSession::Vod(playback::VodSession {
+            info,
+            danmaku: None,
+            media: playback::Media::default(),
+        });
+    }
+
+    pub(in crate::app) fn enter_live(&mut self, info: model::LiveInfo) {
+        self.session = playback::PlaybackSession::Live(playback::LiveSession {
+            info,
+            recovery: playback::LiveRecovery::default(),
+            danmaku_conn: None,
+            engine: danmaku::LiveEngine::default(),
+            super_chat: crate::super_chat::State::default(),
+        });
+    }
+
+    pub(in crate::app) fn stop_player(&mut self) {
+        if let Some(mut previous) = self.player.take() {
+            self.gen = self.gen.max(previous.gen);
+            previous.stop();
+        }
+    }
+
+    pub(in crate::app) fn reset_session(&mut self) {
+        self.session = playback::PlaybackSession::None;
+        self.frames_in_seg = 0;
+        self.latest_frame = None;
+        self.has_frame = false;
+        self.last_frame_image = None;
+        self.seek_pending = None;
+        self.seek_deadline = None;
+        self.danmaku_view.clear();
+    }
+}
+
+/// 状态文案与视图差分同步缓存
+pub(super) struct StatusState {
+    pub(super) text: String,
+    pub(super) detail: String,
+    pub(super) bar_until: Option<Instant>,
+    pub(super) cache_busy: bool,
+    pub(super) cache_request: u64,
+    pub(super) cache_checked: Option<Instant>,
+    pub(super) menu_view: Option<[Option<menu::Action>; 5]>,
+    pub(super) preferences_view: Option<(Settings, VideoLayout, crate::i18n::Language)>,
+}
+
+pub(super) struct App {
+    pub(super) ui: AppWindow,
+    pub(super) tx: mpsc::Sender<Msg>,
+    pub(super) settings: Settings,
+    pub(super) settings_changed: bool,
+    pub(super) launch: launch::LaunchOptions,
+    pub(super) placeholder: slint::Image,
+    pub(super) account: AccountState,
+    pub(super) nav: NavigationState,
+    pub(super) overlays: overlays::OverlayState,
+    pub(super) input: input::InputState,
+    pub(super) home: HomeState,
+    pub(super) detail: DetailState,
+    pub(super) playback: PlaybackState,
+    pub(super) collection: CollectionState,
+    pub(super) following: following::FollowingState,
+    pub(super) favorites: favorites::Favorites,
+    pub(super) status: StatusState,
+    pub(super) marquee_time: f64,
     pub(super) last_tick: Instant,
     pub(super) deadline: Option<Instant>,
     pub(super) quit: bool,
-    pub(super) seek_pending: Option<f64>,
-    pub(super) seek_deadline: Option<Instant>,
-    pub(super) esc_press: Option<Instant>,
-    pub(super) bar_until: Option<Instant>,
-    pub(super) last_input: Instant,
-    pub(super) direction_hold: Option<input::DirectionHold>,
-    pub(super) return_hold: Option<(usize, Instant)>,
-    pub(super) back_taps: (u8, Option<Instant>),
-    pub(super) back_hint: bool,
-    pub(super) return_home: bool,
-    pub(super) latest: Option<(u64, player::VideoFrame)>,
-    pub(super) settings_changed: bool,
-    pub(super) go_back: bool,
-    pub(super) media: playback::Media,
-    pub(super) stats: playback::stats::StatsState,
 }
 
 impl App {
@@ -126,98 +224,48 @@ impl App {
             "[登录] 已读取登录态 登录={}",
             cookies.is_some()
         ));
-        let login = ui.global::<crate::Login>();
-        let mut page = Page::Home;
-        let tab = std::env::var("BILI_TAB")
-            .ok()
-            .and_then(|s| s.parse::<usize>().ok())
-            .map(HomeTab::from_index)
-            .unwrap_or(HomeTab::Recommended);
-        let mut view = std::env::var("BILI_VIEW")
-            .ok()
-            .and_then(|s| s.parse::<i32>().ok())
-            .map(VideoLayout::from_index)
-            .unwrap_or(settings.list_view);
-        let help: bool = std::env::var("BILI_HELP").is_ok();
-        let sel: i32 = std::env::var("BILI_SEL")
-            .ok()
-            .and_then(|s| s.parse::<i32>().ok())
-            .unwrap_or(0);
-        let mut status = String::from(crate::i18n::tr("加载中…"));
-        let loading = tab.is_video();
-
-        // 详情页
-        let mut requested_play: Option<String> = None;
-        let mut login_request = 0u64;
-        let mut requested_detail: Option<(String, String)> = None;
-
-        let force0 = std::env::var("BILI_FORCE").is_ok();
-        if tab == HomeTab::Live {
-            tasks::load_live_list(
-                0,
-                model::LiveArea::default(),
-                1,
-                cookies.clone(),
-                tx.clone(),
-                force0,
-            );
-        } else if tab.is_video() {
-            tasks::load_list(tab.index(), cookies.clone(), tx.clone(), force0);
-        }
-
-        if let Ok(b) = std::env::var("BILI_AUTOPLAY") {
-            if !b.is_empty() {
-                status = crate::i18n::tr("正在加载视频…").into();
-                requested_play = Some(b);
-            }
-        }
-        let mut requested_live: Option<u64> = None;
-        if let Ok(v) = std::env::var("BILI_LIVE") {
-            requested_live = v.parse::<u64>().ok();
-            if requested_live.is_some() {
-                status = crate::i18n::tr("正在加载直播…").into();
-            }
-        }
-        if let Ok(b) = std::env::var("BILI_DETAIL") {
-            if !b.is_empty() {
-                requested_detail = Some((b, String::new()));
-            }
-        }
-        if std::env::var("BILI_ABOUT").is_ok() {
-            page = Page::About;
-        }
-        if std::env::var("BILI_TEST_LOGIN").is_ok() {
-            page = Page::Login;
-            view = VideoLayout::List;
-            login.set_has_qr(false);
-            login.set_qr_status(crate::i18n::tr("正在生成二维码…").into());
-            login_request += 1;
-            tasks::start_login(login_request, tx.clone());
-        }
-        let deadline = std::env::var("BILI_SECONDS")
-            .ok()
-            .and_then(|s| s.parse::<f64>().ok())
-            .map(|s| Instant::now() + Duration::from_secs_f64(s));
-
+        let launch = launch::LaunchOptions::from_env();
         let volume_queue = player::volume::worker(tx.clone());
         let mut app = Self::with_state(ui, tx, settings, cookies, volume_queue);
-        app.page = page;
-        app.tab = tab;
-        app.view = view;
-        app.help = help;
-        app.sel = sel;
-        app.status = status;
-        app.loading = loading;
-        app.requested_play = requested_play;
-        app.requested_live = requested_live;
-        app.requested_detail = requested_detail;
-        app.login_request = login_request;
-        app.deadline = deadline;
-        app.play_start = std::env::var("BILI_START")
-            .ok()
-            .and_then(|value| value.parse::<f64>().ok())
-            .filter(|value| value.is_finite() && *value >= 0.0)
-            .unwrap_or(0.0);
+
+        app.nav.tab = launch.tab.unwrap_or(HomeTab::Recommended);
+        if let Some(view) = launch.view {
+            app.nav.view = view;
+        }
+        app.overlays.help = launch.help;
+        app.nav.sel = launch.sel.unwrap_or(0);
+        app.home.loading = app.nav.tab.is_video();
+        app.deadline = launch.deadline;
+        app.playback.start_at = launch.play_start;
+
+        if let Some(source) = app.nav.tab.feed_source() {
+            app.load_home_list(source, launch.force_first_load);
+        }
+
+        if let Some(bvid) = launch.autoplay.clone() {
+            app.status.text = crate::i18n::tr("正在加载视频…").into();
+            app.request_nav(NavCommand::Play {
+                bvid,
+                cid: None,
+                start: launch.play_start,
+            });
+        } else if let Some(room_id) = launch.live {
+            app.status.text = crate::i18n::tr("正在加载直播…").into();
+            app.request_nav(NavCommand::Live { room_id });
+        } else if let Some(bvid) = launch.detail.clone() {
+            app.request_nav(NavCommand::Detail {
+                bvid,
+                title: String::new(),
+            });
+        } else if launch.about {
+            app.nav.page = Page::About;
+        } else if launch.test_login {
+            app.nav.page = Page::Login;
+            app.nav.view = VideoLayout::List;
+            app.start_login(crate::i18n::tr("正在生成二维码…"));
+        }
+
+        app.launch = launch;
         app
     }
 
@@ -229,134 +277,100 @@ impl App {
         volume_queue: mpsc::SyncSender<player::volume::Change>,
     ) -> Self {
         crate::emoji::install(&ui);
-        ui.global::<crate::Preferences>()
-            .set_color_emoji(settings.color_emoji);
         let meta = ui.global::<crate::Meta>();
         meta.set_version(format!("v{}", env!("CARGO_PKG_VERSION")).into());
         meta.set_about_text(crate::i18n::tr("作者  Jad\n\n项目地址\ngithub.com/journey-ad/M5CardputerZero-CardBili\n\n字体\nFusion Pixel Font\ngithub.com/TakWolf/fusion-pixel-font\n\nMona Font\ngithub.com/MonadABXY/mona-font\n\n接口参考\nPiliPlus\ngithub.com/bggRGjQaUbCoE/PiliPlus\n\n图标\nPixelarticons\ngithub.com/halfmage/pixelarticons\n\n").into());
 
-        let mid = cookies.as_deref().map(util::parse_mid).unwrap_or_default();
-        let ph = util::make_placeholder();
+        let mid = cookies
+            .as_deref()
+            .map(crate::net::session::user_id)
+            .unwrap_or_default();
+        let placeholder = image::make_placeholder();
         let view = settings.list_view;
         let danmaku_view = DanmakuView::new(&ui, settings.color_emoji);
-        let last_input = Instant::now();
-        Self {
-            volume_queue,
-            history: history::History::new(settings.record_history),
-            controls: playback::Controls::default(),
-            playback_display: playback::PlaybackDisplay::default(),
-            comment_page: comments::Comments::default(),
-            composer: compose::Composer::default(),
-            voice: None,
-            danmaku_hold: None,
-            sections: sections::Sections::default(),
-            requested_cid: None,
-            play_start: 0.0,
-            comments_request: 0,
-            requested_comments: None,
+        let now = Instant::now();
+        let history_reporter = history::History::new(settings.record_history);
+
+        let mut app = Self {
             ui,
             tx,
-            cookies,
-            mid,
-            ph,
-            page: Page::Home,
-            tab: HomeTab::Recommended,
             settings,
-            media: playback::Media::default(),
-            stats: playback::stats::StatsState::default(),
-            cache_checked: None,
-            confirmation: None,
-            cdn_request: std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0)),
-            view,
-            help: false,
-            sel: 0,
-            lists: vec![Vec::new(); 6],
-            covers: vec![Vec::new(); 6],
-            covers_started: [false; 6],
-            loaded: [false; 6],
-            pages: [1; 6],
-            first_page_sizes: [0; 6],
-            has_more: [true; 6],
-            loading_more: [false; 6],
-            mine_detail: -1,
-            acct: None,
-            avatar_img: None,
-            acct_loaded: false,
-            account_dirty: true,
-            home_dirty: true,
-            home_view: None,
-            menu_view: None,
-            player: None,
-            frames_in_seg: 0,
-            gen: 1,
-            danmaku: None,
-            danmaku_view,
-            status: "加载中…".into(),
-            status_detail: String::new(),
-            loading: true,
-            detail_bvid: String::new(),
-            detail_request: 0,
-            detail_display: None,
-            play_request: 0,
-            current_play: None,
-            requested_play: None,
-            requested_live: None,
-            live_list: home::LiveState::default(),
-            live: None,
-            live_recovery: playback::LiveRecovery::default(),
-            live_danmaku: None,
-            live_engine: danmaku::LiveEngine::default(),
-            super_chat: crate::super_chat::State::default(),
-            requested_uploader: None,
-            requested_related: None,
-            requested_login: false,
-            login_request: 0,
-            login_uploader: None,
-            history_cursor: model::HistoryCursor::default(),
-            history_request: 0,
-            dynamic_offset: String::new(),
-            dynamic_request: 0,
-            following: following::FollowingState::default(),
-            following_request: 0,
-            requested_following: false,
-            login_following: false,
-            favorites: favorites::Favorites::default(),
-            requested_favorites: false,
-            requested_folder: None,
-            requested_watch_later: false,
-            requested_home_list: None,
-            requested_about: false,
-            login_favorites: false,
+            settings_changed: false,
+            launch: launch::LaunchOptions::default(),
+            placeholder,
+            account: AccountState {
+                cookies,
+                mid,
+                dirty: true,
+                ..Default::default()
+            },
+            nav: NavigationState {
+                page: Page::Home,
+                tab: HomeTab::Recommended,
+                mine_feed: None,
+                view,
+                sel: 0,
+                pending: None,
+                post_login: None,
+                back_stack: Vec::new(),
+                about_scroll: 0.0,
+            },
+            overlays: overlays::OverlayState::default(),
+            input: input::InputState::new(now),
+            home: HomeState {
+                feeds: FeedSlots::default(),
+                live: home::LiveState::default(),
+                dynamic_offset: String::new(),
+                history_cursor: model::HistoryCursor::default(),
+                loading: true,
+                dirty: true,
+                synced_view: None,
+                row_tops: Vec::new(),
+                list_scroll: 0.0,
+                grid_scroll: 0.0,
+                scroll_context: None,
+                settings_first_line: 0,
+            },
+            detail: DetailState::default(),
+            playback: PlaybackState {
+                player: None,
+                request: 0,
+                gen: 1,
+                session: playback::PlaybackSession::None,
+                start_at: 0.0,
+                frames_in_seg: 0,
+                latest_frame: None,
+                has_frame: false,
+                last_frame_image: None,
+                seek_pending: None,
+                seek_deadline: None,
+                controls: playback::Controls::default(),
+                controls_visible: true,
+                display: playback::PlaybackDisplay::default(),
+                stats: playback::stats::StatsState::default(),
+                danmaku_view,
+                volume_queue,
+                history_reporter,
+            },
             collection: CollectionState::default(),
-            collection_request: 0,
-            collection_dirty: false,
-            back_stack: Vec::new(),
-            row_tops: Vec::new(),
-            list_scroll: 0.0,
-            grid_scroll: 0.0,
-            scroll_context: None,
-            about_scroll: 0.0,
-            requested_detail: None,
-            detail_scroll: 0.0,
-            detail_maxv: 0.0,
-            marq_t: 0.0,
-            // 跑马灯
-            last_tick: last_input,
+            following: following::FollowingState::default(),
+            favorites: favorites::Favorites::default(),
+            status: StatusState {
+                text: crate::i18n::tr("加载中…").into(),
+                detail: String::new(),
+                bar_until: None,
+                cache_busy: false,
+                cache_request: 0,
+                cache_checked: None,
+                menu_view: None,
+                preferences_view: None,
+            },
+            marquee_time: 0.0,
+            last_tick: now,
             deadline: None,
             quit: false,
-            seek_pending: None,
-            seek_deadline: None,
-            esc_press: None,
-            bar_until: None,
-            last_input,
-            direction_hold: None,
-            return_hold: None,
-            back_taps: (0, None),
-            back_hint: false,
-            return_home: false,
-            latest: None,
-            settings_changed: false,
-            go_back: false,
-        }
+        };
+        app.sync_preferences();
+        app
     }
 }

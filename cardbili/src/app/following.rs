@@ -1,3 +1,5 @@
+use super::input::{Dir, Key};
+use super::navigation::NavCommand;
 use super::*;
 use crate::api;
 use slint::ComponentHandle as _;
@@ -18,6 +20,7 @@ pub(super) struct FollowingGroup {
 
 #[derive(Default)]
 pub(super) struct FollowingState {
+    pub request: u64,
     pub items: Vec<FollowingEntry>,
     pub avatars: HashMap<String, slint::Image>,
     pub groups: Vec<FollowingGroup>,
@@ -29,6 +32,7 @@ pub(super) struct FollowingState {
     pub selection: usize,
     pub first: usize,
     pub dirty: bool,
+    pub cover_cancel: tasks::CancelSource,
 }
 
 impl App {
@@ -36,7 +40,7 @@ impl App {
         if self.following.loading {
             return;
         }
-        let Some(cookies) = self.cookies.clone() else {
+        let Some(cookies) = self.account.cookies.clone() else {
             return;
         };
         self.following.loading = true;
@@ -44,7 +48,7 @@ impl App {
         if self.following.tags_loaded {
             self.load_next_group(cookies);
         } else {
-            tasks::load_following_tags(cookies, self.following_request, self.tx.clone());
+            tasks::load_following_tags(cookies, self.following.request, self.tx.clone());
         }
     }
 
@@ -56,7 +60,11 @@ impl App {
             return;
         };
         let (tagid, page) = (group.tagid, group.page + 1);
-        let (mid, req, tx) = (self.mid.clone(), self.following_request, self.tx.clone());
+        let (mid, req, tx) = (
+            self.account.mid.clone(),
+            self.following.request,
+            self.tx.clone(),
+        );
         if tagid == api::ALL_FOLLOWING_TAGID {
             tasks::load_all_followings(mid, page, cookies, req, tx);
         } else {
@@ -69,7 +77,7 @@ impl App {
         request: u64,
         result: Result<Vec<api::FollowingTag>, String>,
     ) {
-        if self.page != Page::Following || request != self.following_request {
+        if self.nav.page != Page::Following || request != self.following.request {
             return;
         }
         self.following.loading = false;
@@ -102,18 +110,16 @@ impl App {
                 page: 0,
             });
         }
-        self.following
-            .groups
-            .extend(
-                tags.into_iter()
-                    .filter(|tag| tag.count > 0 && tag.tagid != -10)
-                    .map(|tag| FollowingGroup {
-                        tagid: tag.tagid,
-                        name: tag.name,
-                        count: tag.count,
-                        page: 0,
-                    }),
-            );
+        self.following.groups.extend(
+            tags.into_iter()
+                .filter(|tag| tag.count > 0 && tag.tagid != -10)
+                .map(|tag| FollowingGroup {
+                    tagid: tag.tagid,
+                    name: tag.name,
+                    count: tag.count,
+                    page: 0,
+                }),
+        );
         self.following.group_index = 0;
         self.following.has_more = !self.following.groups.is_empty();
         self.following.dirty = true;
@@ -127,7 +133,7 @@ impl App {
         page: u32,
         result: Result<model::FollowingPage, String>,
     ) {
-        if self.page != Page::Following || request != self.following_request {
+        if self.nav.page != Page::Following || request != self.following.request {
             return;
         }
         self.following.loading = false;
@@ -157,7 +163,8 @@ impl App {
         if !data.items.is_empty() {
             tasks::load_following_avatars(
                 data.items.clone(),
-                self.following_request,
+                self.following.request,
+                self.following.cover_cancel.token(),
                 self.tx.clone(),
             );
         }
@@ -205,27 +212,29 @@ impl App {
         idx
     }
 
-    pub(super) fn following_key(&mut self, key: &str) {
+    pub(super) fn following_key(&mut self, key: Key) {
         let previous = self.following.selection;
         match key {
-            "UP" | "f" | "w" => self.following.selection = self.following_step(previous, -1),
-            "DOWN" | "x" | "s" => self.following.selection = self.following_step(previous, 1),
-            "LEFT" | "z" => self.following.selection = self.following_step(previous, -4),
-            "RIGHT" | "c" => self.following.selection = self.following_step(previous, 4),
-            "ENTER" | "SPACE" | "u" => {
+            Key::Dir(Dir::Up) => self.following.selection = self.following_step(previous, -1),
+            Key::Dir(Dir::Down) => self.following.selection = self.following_step(previous, 1),
+            Key::Dir(Dir::Left) => self.following.selection = self.following_step(previous, -4),
+            Key::Dir(Dir::Right) => self.following.selection = self.following_step(previous, 4),
+            Key::Enter | Key::Space | Key::Char('u') => {
                 if let Some(FollowingEntry::User(user)) = self.following.items.get(previous) {
-                    self.requested_uploader = Some(user.owner.clone());
+                    self.request_nav(NavCommand::Collection(model::VideoSource::Author(
+                        user.owner.clone(),
+                    )));
                 }
             }
-            "r" => self.load_following(),
-            "ESC" | "BACKSPACE" => self.go_back = true,
+            Key::Char('r') => self.load_following(),
+            Key::Esc | Key::Backspace => self.request_nav(NavCommand::Back),
             _ => {}
         }
         self.following.dirty |= previous != self.following.selection;
     }
 
     pub(super) fn sync_following(&mut self) {
-        if self.page != Page::Following {
+        if self.nav.page != Page::Following {
             return;
         }
         let selected = self.following.selection;

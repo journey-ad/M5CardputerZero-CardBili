@@ -1,4 +1,4 @@
-use super::{api_err, cache, net, wbi};
+use super::{api_err, cache, net, wbi, CachePolicy};
 use crate::model::{Chapter, VideoPart};
 use serde_json::Value;
 
@@ -17,14 +17,19 @@ pub(super) fn parts(data: &Value) -> Vec<VideoPart> {
         .collect()
 }
 
-pub fn chapters(bvid: &str, cid: i64, cookies: Option<&str>) -> Result<Vec<Chapter>, String> {
+pub fn chapters(
+    bvid: &str,
+    cid: i64,
+    cookies: Option<&str>,
+    policy: CachePolicy,
+) -> Result<Vec<Chapter>, String> {
     let params = [
         ("bvid".into(), bvid.into()),
         ("cid".into(), cid.to_string()),
     ];
     let endpoint = "https://api.bilibili.com/x/player/wbi/v2";
     let key = format!("{endpoint}?{}", net::query_string(&params));
-    let value = cache::api_json_with(&key, cookies, cache::TTL_DETAIL, || {
+    let value = cache::api_json_with(&key, cookies, cache::TTL_DETAIL, policy, || {
         let signed = wbi::wbi_sign(&params, &wbi::fetch_mixin()?);
         net::get(
             &format!("{endpoint}?{}", net::query_string(&signed)),

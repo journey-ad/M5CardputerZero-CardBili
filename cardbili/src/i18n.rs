@@ -25,6 +25,19 @@ pub enum Language {
 impl Language {
     pub const ALL: [Self; 2] = [Self::Zh, Self::En];
 
+    pub fn index(self) -> i32 {
+        match self {
+            Self::Zh => 0,
+            Self::En => 1,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Zh => tr("简体中文"),
+            Self::En => tr("English"),
+        }
+    }
 
     pub fn cycle(self, step: i32) -> Self {
         let index = Self::ALL.iter().position(|item| *item == self).unwrap_or(0) as i32;
@@ -163,6 +176,21 @@ fn unquote(quoted: &str) -> String {
         }
     }
     out
+}
+
+#[cfg(test)]
+pub fn with_language_guard<R>(lang: Language, f: impl FnOnce() -> R) -> R {
+    static TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    struct Restore(Language);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            set(self.0);
+        }
+    }
+    let _lock = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let _restore = Restore(current());
+    set(lang);
+    f()
 }
 
 #[cfg(test)]

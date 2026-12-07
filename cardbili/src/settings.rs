@@ -3,7 +3,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 #[serde(default)]
 pub struct Settings {
     pub list_view: VideoLayout,
@@ -18,8 +18,8 @@ pub struct Settings {
     pub scale_algorithm: ScaleAlgorithm,
     /// 界面语言，默认简体中文
     pub language: crate::i18n::Language,
-    /// 标题自动翻译服务，0 Google 1 Bing
-    pub translate_provider: i32,
+    /// 标题自动翻译服务，序列化为 0 Google / 1 Bing
+    pub translate_provider: crate::api::translate::Provider,
     pub voice_backend: crate::voice::Backend,
     pub voice_punctuation: crate::voice::Punctuation,
     pub voice_add_spaces: bool,
@@ -39,7 +39,7 @@ impl Default for Settings {
             pixel_optimize: false,
             scale_algorithm: ScaleAlgorithm::Area,
             language: crate::i18n::Language::Zh,
-            translate_provider: 0,
+            translate_provider: crate::api::translate::Provider::default(),
             voice_backend: crate::voice::Backend::default(),
             voice_punctuation: crate::voice::Punctuation::default(),
             voice_add_spaces: false,
@@ -148,17 +148,15 @@ impl Settings {
     }
 
     fn path() -> PathBuf {
-        crate::util::config_dir().join("settings.json")
+        crate::paths::config_dir().join("settings.json")
     }
 }
 
 impl VideoLayout {
+    pub const ALL: [Self; 3] = [Self::List, Self::ThreeColumns, Self::TwoColumns];
+
     pub fn from_index(index: i32) -> Self {
-        match index.clamp(0, 2) {
-            0 => Self::List,
-            1 => Self::ThreeColumns,
-            _ => Self::TwoColumns,
-        }
+        Self::ALL[index.clamp(0, Self::ALL.len() as i32 - 1) as usize]
     }
 
     pub fn index(self) -> i32 {
@@ -170,7 +168,15 @@ impl VideoLayout {
     }
 
     pub fn cycle(self, step: i32) -> Self {
-        Self::from_index((self.index() + step).rem_euclid(3))
+        Self::from_index((self.index() + step).rem_euclid(Self::ALL.len() as i32))
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::List => crate::i18n::tr("列表"),
+            Self::ThreeColumns => crate::i18n::tr("3列"),
+            Self::TwoColumns => crate::i18n::tr("2列"),
+        }
     }
 }
 
@@ -187,12 +193,10 @@ impl<'de> Deserialize<'de> for VideoLayout {
 }
 
 impl MenuPosition {
+    pub const ALL: [Self; 3] = [Self::Top, Self::Left, Self::Right];
+
     pub fn from_index(index: i32) -> Self {
-        match index.clamp(0, 2) {
-            0 => Self::Top,
-            1 => Self::Left,
-            _ => Self::Right,
-        }
+        Self::ALL[index.clamp(0, Self::ALL.len() as i32 - 1) as usize]
     }
 
     pub fn index(self) -> i32 {
@@ -204,7 +208,15 @@ impl MenuPosition {
     }
 
     pub fn cycle(self, step: i32) -> Self {
-        Self::from_index((self.index() + step).rem_euclid(3))
+        Self::from_index((self.index() + step).rem_euclid(Self::ALL.len() as i32))
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Top => crate::i18n::tr("顶部"),
+            Self::Left => crate::i18n::tr("左侧"),
+            Self::Right => crate::i18n::tr("右侧"),
+        }
     }
 }
 

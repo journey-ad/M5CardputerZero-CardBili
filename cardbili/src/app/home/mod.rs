@@ -1,10 +1,12 @@
 mod input;
 mod live;
-pub(super) use live::LiveState;
+pub(in crate::app) use live::LiveState;
 mod messages;
 mod mine;
 mod settings;
 mod view;
+
+use crate::model::FeedSource;
 
 // 页签的显示顺序，直播排在动态之后
 pub const TAB_ORDER: [crate::HomeTab; 6] = [
@@ -16,11 +18,8 @@ pub const TAB_ORDER: [crate::HomeTab; 6] = [
     crate::HomeTab::Settings,
 ];
 
-// collection 页复用视频卡片管线时使用的独立数据槽位
-pub const COLLECTION_SOURCE: usize = 6;
-
 impl crate::HomeTab {
-    // 数据槽位顺序：与列表缓存数组下标一致；键盘切换用的是上面的显示顺序 TAB_ORDER
+    // 兼容 BILI_TAB 序号的页签顺序；键盘切换使用上面的显示顺序 TAB_ORDER
     const STORAGE_ORDER: [crate::HomeTab; 6] = [
         crate::HomeTab::Recommended,
         crate::HomeTab::Popular,
@@ -50,9 +49,16 @@ impl crate::HomeTab {
     }
 
     pub fn is_video(self) -> bool {
-        matches!(
-            self,
-            Self::Recommended | Self::Popular | Self::Dynamic | Self::Live
-        )
+        self.feed_source().is_some()
+    }
+
+    pub fn feed_source(self) -> Option<FeedSource> {
+        match self {
+            Self::Recommended => Some(FeedSource::Recommended),
+            Self::Popular => Some(FeedSource::Popular),
+            Self::Dynamic => Some(FeedSource::Dynamic),
+            Self::Live => Some(FeedSource::Live),
+            Self::Mine | Self::Settings => None,
+        }
     }
 }

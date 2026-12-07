@@ -1,3 +1,5 @@
+use super::input::Key;
+use super::navigation::NavCommand;
 use super::*;
 use slint::ComponentHandle as _;
 
@@ -86,67 +88,73 @@ impl App {
         data: model::Detail,
         (w, h, raw): crate::cache::Pixels,
     ) {
-        if self.page != Page::Detail || request != self.detail_request {
+        if self.nav.page != Page::Detail || request != self.detail.request {
             return;
         }
+        self.detail.loading = false;
         let display = DetailDisplay {
             data,
             cover: if raw.is_empty() {
                 None
             } else {
-                Some(util::raw_to_image(w, h, &raw))
+                Some(image::raw_to_image(w, h, &raw))
             },
         };
-        if self.comment_page.aid != display.data.aid {
+        if self.detail.comments.aid != display.data.aid {
             self.start_comments(display.data.aid);
         }
         self.setup_sections(
-            self.detail_bvid.clone(),
+            self.detail.bvid.clone(),
             display.data.cid,
             display.data.parts.clone(),
         );
-        self.marq_t = 0.0;
+        self.marquee_time = 0.0;
         show_detail(&self.ui, &display);
-        self.detail_display = Some(display);
+        self.detail.display = Some(display);
     }
 
-    pub(super) fn detail_key(&mut self, k: &str) {
-        if k == "p" {
-            self.sections.open = true;
-            self.sections.dirty = true;
+    pub(super) fn detail_key(&mut self, key: Key) {
+        if key == Key::Char('p') {
+            self.open_sections();
             return;
         }
-        if self.scroll_key(k) {
+        if self.scroll_key(key) {
             return;
         }
-        match k {
-            "COMPOSE" => self.open_comment_input(),
-            "ENTER" | "SPACE" => {
-                if !self.detail_bvid.is_empty() {
-                    self.status = crate::i18n::tr("正在加载视频…").into();
-                    self.status_detail.clear();
-                    self.requested_play = Some(self.detail_bvid.clone());
+        match key {
+            Key::Enter | Key::Space => {
+                if !self.detail.bvid.is_empty() {
+                    self.status.text = crate::i18n::tr("正在加载视频…").into();
+                    self.status.detail.clear();
+                    self.request_nav(NavCommand::Play {
+                        bvid: self.detail.bvid.clone(),
+                        cid: None,
+                        start: 0.0,
+                    });
                 }
             }
-            "u" => {
-                self.requested_uploader = self
-                    .detail_display
+            Key::Char('u') => {
+                if let Some(owner) = self
+                    .detail
+                    .display
                     .as_ref()
                     .map(|display| display.data.owner.clone())
-                    .filter(|owner| !owner.mid.is_empty());
-            }
-            "RELATED" => {
-                self.requested_related = Some(self.detail_bvid.clone());
-            }
-            "r" => {
-                if !self.comment_page.error.is_empty() {
-                    self.load_comments();
-                } else if !self.detail_bvid.is_empty() {
-                    self.requested_related = Some(self.detail_bvid.clone());
+                    .filter(|owner| !owner.mid.is_empty())
+                {
+                    self.request_nav(NavCommand::Collection(model::VideoSource::Author(owner)));
                 }
             }
-            "ESC" | "BACKSPACE" => {
-                self.go_back = true;
+            Key::Char('r') => {
+                if !self.detail.comments.error.is_empty() {
+                    self.load_comments();
+                } else if !self.detail.bvid.is_empty() {
+                    self.request_nav(NavCommand::Collection(model::VideoSource::Related(
+                        self.detail.bvid.clone(),
+                    )));
+                }
+            }
+            Key::Esc | Key::Backspace => {
+                self.request_nav(NavCommand::Back);
             }
             _ => {}
         }

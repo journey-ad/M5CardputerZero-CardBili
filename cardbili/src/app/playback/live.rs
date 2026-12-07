@@ -27,60 +27,63 @@ impl LiveRecovery {
 
 impl App {
     pub(in crate::app) fn recover_live(&mut self, reason: &str) {
-        if self.page != Page::Player
-            || self.live.is_none()
-            || self.player.as_ref().is_some_and(|player| player.paused)
+        if self.nav.page != Page::Player
+            || !self.playback.session.is_live()
+            || self.playback.player.as_ref().is_some_and(|player| player.paused)
         {
             return;
         }
-        if let Some(mut player) = self.player.take() {
-            self.gen = self.gen.max(player.gen);
-            player.stop();
-        }
-        self.play_request += 1;
-        self.latest = None;
-        self.frames_in_seg = 0;
-        self.live_engine = danmaku::LiveEngine::default();
-        self.danmaku_view.clear();
-        self.live_recovery
+        self.playback.stop_player();
+        self.playback.request += 1;
+        self.playback.latest_frame = None;
+        self.playback.frames_in_seg = 0;
+        self.playback.danmaku_view.clear();
+        let Some(live) = self.playback.session.live_mut() else {
+            return;
+        };
+        live.engine = danmaku::LiveEngine::default();
+        live.recovery
             .disconnected_at
             .get_or_insert_with(Instant::now);
-        self.live_recovery.attempts = self.live_recovery.attempts.saturating_add(1);
+        live.recovery.attempts = live.recovery.attempts.saturating_add(1);
         // 前三次每秒重试，随后按 3、6、12、24、30 秒退避
-        let delay = match self.live_recovery.attempts {
+        let delay = match live.recovery.attempts {
             1..=3 => 1,
             attempts => (3u64 << (attempts - 4).min(4)).min(30),
         };
-        self.live_recovery.retry_at = Some(Instant::now() + Duration::from_secs(delay));
-        self.status_detail.clear();
+        live.recovery.retry_at = Some(Instant::now() + Duration::from_secs(delay));
+        let attempts = live.recovery.attempts;
+        self.status.detail.clear();
         let player = self.ui.global::<crate::Player>();
         player.set_finished(false);
         player.set_paused(false);
         crate::diagnostics::write(format_args!(
-            "[直播] 重连等待 次数={} 延迟={delay}s 原因={reason}",
-            self.live_recovery.attempts
+            "[直播] 重连等待 次数={attempts} 延迟={delay}s 原因={reason}",
         ));
     }
 
     pub(in crate::app) fn tick_live_recovery(&mut self) {
-        if !self
-            .live_recovery
+        let Some(live) = self.playback.session.live_mut() else {
+            return;
+        };
+        if !live
+            .recovery
             .retry_at
             .is_some_and(|at| Instant::now() >= at)
         {
             return;
         }
-        self.live_recovery.retry_at = None;
-        if self.page != Page::Player {
+        live.recovery.retry_at = None;
+        if self.nav.page != Page::Player {
             return;
         }
-        let Some(info) = &self.live else { return };
-        self.status = crate::i18n::tr("正在重新连接直播…").into();
+        let room_id = live.info.room_id;
+        self.status.text = crate::i18n::tr("正在重新连接直播…").into();
         // 重连只替换媒体流，醒目留言与弹幕连接沿用当前直播间
         tasks::start_live(
-            info.room_id,
-            self.cookies.clone(),
-            self.play_request,
+            room_id,
+            self.account.cookies.clone(),
+            self.playback.request,
             self.tx.clone(),
         );
     }

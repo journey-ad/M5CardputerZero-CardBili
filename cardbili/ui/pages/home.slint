@@ -1,6 +1,7 @@
 import { HomeTab, MenuPosition } from "../types.slint";
 // 首页：页签 + 列表/网格/我的 三态 + 空状态 + 底部栏 + 按键说明
 import { Nav, Preferences, Layout, LiveAreas } from "../state.slint";
+import { Theme } from "../theme.slint";
 import { SettingsPanel } from "../components/panels/settings.slint";
 import { TabBar } from "../components/navigation/tabs.slint";
 import { VideoList } from "../components/video/view.slint";
@@ -12,7 +13,7 @@ import { LiveAreaDialog } from "../components/live/areas.slint";
 export component HomePage inherits Rectangle {
     width: 100%;
     height: 100%;
-    background: #0b0f17;
+    background: Theme.bg;
 
     TabBar {
         x: Preferences.menu-position == MenuPosition.right ? parent.width - Layout.sidebar-width : 0px;

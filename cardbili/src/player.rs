@@ -12,7 +12,7 @@ use crate::net::{REFERER, UA};
 use crate::settings::Settings;
 use crate::Msg;
 use std::io::{Read, Write};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Stdio};
 use std::sync::{mpsc::Sender, Arc};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -479,10 +479,9 @@ impl Player {
         diagnostics::write(format_args!("[播放] gen={} 暂停={}", self.gen, self.paused));
         self.frames.pause(self.paused);
         self.last_frame = Instant::now();
-        let signal = if self.paused { "-STOP" } else { "-CONT" };
         if self.ready {
-            Self::signal_child(&self.child, signal);
-            Self::signal_child(&self.audio, signal);
+            Self::signal_pause(&self.child, self.paused);
+            Self::signal_pause(&self.audio, self.paused);
         }
     }
 
@@ -494,18 +493,23 @@ impl Player {
         self.ready = true;
         // 加载期间的暂停在首帧就绪后执行
         if self.paused {
-            Self::signal_child(&self.child, "-STOP");
-            Self::signal_child(&self.audio, "-STOP");
+            Self::signal_pause(&self.child, true);
+            Self::signal_pause(&self.audio, true);
         }
     }
 
-    fn signal_child(child: &Option<Child>, signal: &str) {
+    #[cfg(unix)]
+    fn signal_pause(child: &Option<Child>, pause: bool) {
         if let Some(child) = child {
-            let _ = Command::new("kill")
-                .args([signal, &child.id().to_string()])
-                .output();
+            let signal = if pause { libc::SIGSTOP } else { libc::SIGCONT };
+            unsafe {
+                libc::kill(child.id() as libc::pid_t, signal);
+            }
         }
     }
+
+    #[cfg(not(unix))]
+    fn signal_pause(_child: &Option<Child>, _pause: bool) {}
 
     pub fn stalled(&self) -> bool {
         let timeout = if self.live && self.ready { 8 } else { 30 };
@@ -541,9 +545,19 @@ impl Player {
     }
 
     pub fn stop(&mut self) {
+        if self.child.is_none() && self.audio.is_none() {
+            self.frames.stop();
+            return;
+        }
         diagnostics::write(format_args!("[播放] 停止 gen={}", self.gen));
         self.frames.stop();
         stop_child(&mut self.child, crate::i18n::tr("音视频"));
         stop_child(&mut self.audio, crate::i18n::tr("音频"));
+    }
+}
+
+impl Drop for Player {
+    fn drop(&mut self) {
+        self.stop();
     }
 }

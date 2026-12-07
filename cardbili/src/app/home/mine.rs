@@ -1,79 +1,100 @@
+use super::super::input::{Dir, Key};
+use super::super::navigation::NavCommand;
 use super::super::*;
-use slint::Model as _;
+use slint::{ComponentHandle as _, Model as _};
 
 impl App {
-    fn mine_menu_count(&self) -> i32 {
-        self.ui.global::<crate::MinePage>().get_entries().row_count() as i32
+    pub(super) fn mine_menu_count(&self) -> i32 {
+        self.ui
+            .global::<crate::MinePage>()
+            .get_entries()
+            .row_count() as i32
     }
 
-    pub(in crate::app) fn mine_key(&mut self, k: &str) {
-        if self.mine_detail < 0 {
+    pub(in crate::app) fn mine_key(&mut self, k: Key) {
+        let Some(source) = self.nav.mine_feed else {
             match k {
-                "UP" | "f" | "w" | "LEFT" | "z" => {
-                    self.sel = (self.sel - 1).max(0);
+                Key::Dir(Dir::Up | Dir::Left) => {
+                    self.nav.sel = (self.nav.sel - 1).max(0);
                 }
-                "DOWN" | "x" | "s" | "RIGHT" | "c" => {
-                    if self.sel < self.mine_menu_count() - 1 {
-                        self.sel += 1;
+                Key::Dir(Dir::Down | Dir::Right) => {
+                    if self.nav.sel < self.mine_menu_count() - 1 {
+                        self.nav.sel += 1;
                     }
                 }
-                "ENTER" | "SPACE" => {
-                    if self.sel == 0 {
-                        self.requested_following = true;
-                        return;
-                    }
-                    match self.sel {
-                        1 => self.requested_home_list = Some(3),
-                        2 => self.requested_favorites = true,
-                        3 => self.requested_watch_later = true,
-                        _ => {}
-                    }
-                }
-                "r" => {
-                    tasks::fetch_account(self.cookies.clone(), self.tx.clone(), true);
+                Key::Enter | Key::Space => match self.nav.sel {
+                    0 => self.request_nav(NavCommand::Following),
+                    1 => self.request_nav(NavCommand::HomeFeed(FeedSource::History)),
+                    2 => self.request_nav(NavCommand::Favorites),
+                    3 => self.request_nav(NavCommand::Collection(model::VideoSource::WatchLater)),
+                    _ => {}
+                },
+                Key::Char('r') => {
+                    self.account.request += 1;
+                    tasks::fetch_account(
+                        self.account.request,
+                        self.account.cookies.clone(),
+                        self.tx.clone(),
+                        true,
+                    );
                     self.load_favorites(true);
                 }
-                "ESC" | "BACKSPACE" => {
-                    self.tab = HomeTab::Recommended;
-                    self.sel = 0;
-                    self.mine_detail = -1;
+                Key::Esc | Key::Backspace => {
+                    self.nav.tab = HomeTab::Recommended;
+                    self.nav.sel = 0;
+                    self.nav.mine_feed = None;
                 }
                 _ => {}
             }
-        } else {
-            let src = self.mine_detail as usize;
-            match k {
-                "ENTER" => {
-                    if let Some(it) = self.lists[src].get(self.sel as usize) {
-                        if !it.bvid.is_empty() {
-                            self.status = crate::i18n::tr("正在加载视频…").into();
-                            self.status_detail.clear();
-                            self.requested_play = Some(it.bvid.clone());
-                        } else {
-                            self.status = crate::i18n::tr("该条目无视频").into();
-                            self.status_detail.clear();
-                        }
+            return;
+        };
+
+        match k {
+            Key::Enter => {
+                if let Some(it) = self.home.feeds[source]
+                    .items
+                    .get(self.nav.sel as usize)
+                    .cloned()
+                {
+                    if !it.bvid.is_empty() {
+                        self.status.text = crate::i18n::tr("正在加载视频…").into();
+                        self.status.detail.clear();
+                        self.request_nav(NavCommand::Play {
+                            bvid: it.bvid,
+                            cid: None,
+                            start: 0.0,
+                        });
+                    } else {
+                        self.status.text = crate::i18n::tr("该条目无视频").into();
+                        self.status.detail.clear();
                     }
                 }
-                "SPACE" => {
-                    if let Some(it) = self.lists[src].get(self.sel as usize) {
-                        if !it.bvid.is_empty() {
-                            self.requested_detail = Some((it.bvid.clone(), it.title.clone()));
-                        }
-                    }
-                }
-                "r" => {
-                    self.loaded[src] = false;
-                    self.loading = true;
-                    self.status = crate::i18n::tr("刷新中…").into();
-                    self.status_detail.clear();
-                    self.load_home_list(src, true);
-                }
-                "ESC" | "BACKSPACE" => {
-                    self.go_back = true;
-                }
-                _ => {}
             }
+            Key::Space => {
+                if let Some(it) = self.home.feeds[source]
+                    .items
+                    .get(self.nav.sel as usize)
+                    .cloned()
+                {
+                    if !it.bvid.is_empty() {
+                        self.request_nav(NavCommand::Detail {
+                            bvid: it.bvid,
+                            title: it.title,
+                        });
+                    }
+                }
+            }
+            Key::Char('r') => {
+                self.home.feeds[source].loaded = false;
+                self.home.loading = true;
+                self.status.text = crate::i18n::tr("刷新中…").into();
+                self.status.detail.clear();
+                self.load_home_list(source, true);
+            }
+            Key::Esc | Key::Backspace => {
+                self.request_nav(NavCommand::Back);
+            }
+            _ => {}
         }
     }
 }

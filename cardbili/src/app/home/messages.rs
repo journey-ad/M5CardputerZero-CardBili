@@ -7,38 +7,42 @@ impl App {
         offset: String,
         result: Result<model::DynamicPage, String>,
     ) {
-        if request != self.dynamic_request || (!offset.is_empty() && offset != self.dynamic_offset)
+        let source = FeedSource::Dynamic;
+        if request != self.home.feeds[source].request
+            || (!offset.is_empty() && offset != self.home.dynamic_offset)
         {
             return;
         }
         if !offset.is_empty() {
-            self.loading_more[2] = false;
+            self.home.feeds[source].loading_more = false;
         }
         match result {
             Ok(page) => {
                 if offset.is_empty() {
-                    self.list_loaded(2, page.items);
+                    self.list_loaded(source, page.items);
                 } else {
-                    self.list_more(2, page.items);
+                    self.list_more(source, page.items);
                 }
-                if !offset.is_empty() || self.pages[2] <= 1 && !self.loading_more[2] {
-                    self.dynamic_offset = page.offset;
-                    self.has_more[2] = page.has_more;
+                if !offset.is_empty()
+                    || self.home.feeds[source].page <= 1 && !self.home.feeds[source].loading_more
+                {
+                    self.home.dynamic_offset = page.offset;
+                    self.home.feeds[source].has_more = page.has_more;
                 }
-                if self.lists[2].is_empty() && page.has_more {
-                    self.loading_more[2] = true;
+                if self.home.feeds[source].items.is_empty() && page.has_more {
+                    self.home.feeds[source].loading_more = true;
                     tasks::load_dynamic(
-                        self.dynamic_request,
-                        self.dynamic_offset.clone(),
-                        self.cookies.clone(),
+                        self.home.feeds[source].request,
+                        self.home.dynamic_offset.clone(),
+                        self.account.cookies.clone(),
                         self.tx.clone(),
                         false,
                     );
                 }
             }
             Err(error) => {
-                self.has_more[2] = false;
-                self.list_error(2, error);
+                self.home.feeds[source].has_more = false;
+                self.list_error(source, error);
             }
         }
     }
@@ -49,175 +53,211 @@ impl App {
         first: bool,
         result: Result<model::HistoryPage, String>,
     ) {
-        if request != self.history_request {
+        let source = FeedSource::History;
+        if request != self.home.feeds[source].request {
             return;
         }
         if !first {
-            self.loading_more[3] = false;
+            self.home.feeds[source].loading_more = false;
         }
         match result {
             Ok(page) => {
-                let update_cursor = !first || self.pages[3] <= 1 && !self.loading_more[3];
+                let update_cursor = !first
+                    || self.home.feeds[source].page <= 1 && !self.home.feeds[source].loading_more;
                 if first {
-                    self.list_loaded(3, page.items);
+                    self.list_loaded(source, page.items);
                 } else {
-                    self.list_more(3, page.items);
+                    self.list_more(source, page.items);
                 }
                 if update_cursor {
-                    self.history_cursor = page.cursor;
-                    self.has_more[3] = page.has_more;
+                    self.home.history_cursor = page.cursor;
+                    self.home.feeds[source].has_more = page.has_more;
                 }
             }
             Err(error) => {
-                self.loading_more[3] = false;
-                self.has_more[3] = false;
-                self.list_error(3, error);
+                self.home.feeds[source].loading_more = false;
+                self.home.feeds[source].has_more = false;
+                self.list_error(source, error);
             }
         }
     }
 
-    pub(in crate::app) fn list_loaded(&mut self, source: usize, items: Vec<model::Item>) {
-        self.home_dirty = true;
-        let reset_position = !self.loaded[source];
+    pub(in crate::app) fn list_loaded(&mut self, source: FeedSource, items: Vec<model::Item>) {
+        self.home.dirty = true;
+        let slot = &mut self.home.feeds[source];
+        let reset_position = !slot.loaded;
         let selection = refresh_first_page(
-            &mut self.lists[source],
-            &mut self.covers[source],
-            &mut self.first_page_sizes[source],
+            &mut slot.items,
+            &mut slot.covers,
+            &mut slot.first_page_size,
             items,
-            self.sel,
+            self.nav.sel,
         );
-        self.loaded[source] = true;
-        if self.pages[source] <= 1 {
-            self.has_more[source] = true;
+        slot.loaded = true;
+        if slot.page <= 1 {
+            slot.has_more = true;
         }
-        self.covers_started[source] = true;
-        let len = self.lists[source].len();
-        let missing = self.lists[source]
+        slot.covers_started = true;
+        let len = slot.items.len();
+        let request = slot.request;
+        let (_, cancel) = slot.cover_cancel.next();
+        let missing = slot
+            .items
             .iter()
-            .zip(&self.covers[source])
+            .zip(&slot.covers)
             .filter(|(_, cover)| cover.is_none())
             .map(|(item, _)| item.clone())
             .collect::<Vec<_>>();
         if !missing.is_empty() {
-            tasks::spawn_covers(source, missing, self.tx.clone());
+            tasks::spawn_covers(
+                CoverSource::Feed(source),
+                request,
+                missing,
+                cancel,
+                self.tx.clone(),
+            );
         }
-        if list_source(self.tab, self.mine_detail) == Some(source) {
-            self.loading = false;
+        let active = list_source(self.nav.tab, self.nav.mine_feed) == Some(source);
+        if active {
+            self.home.loading = false;
         }
-        if self.page == Page::Home && list_source(self.tab, self.mine_detail) == Some(source) {
+        if self.nav.page == Page::Home && active {
             if reset_position {
-                self.sel = 0;
-                self.list_scroll = 0.0;
-                self.grid_scroll = 0.0;
+                self.nav.sel = 0;
+                self.home.list_scroll = 0.0;
+                self.home.grid_scroll = 0.0;
             } else {
-                self.sel = selection;
+                self.nav.sel = selection;
             }
-            self.status = if len == 0 {
-                if source == crate::HomeTab::Live.index() { crate::i18n::tr("暂无直播").into() } else { crate::i18n::tr("暂无内容").into() }
-            } else if source == crate::HomeTab::Live.index() {
+            self.status.text = if len == 0 {
+                if source == FeedSource::Live {
+                    crate::i18n::tr("暂无直播").into()
+                } else {
+                    crate::i18n::tr("暂无内容").into()
+                }
+            } else if source == FeedSource::Live {
                 crate::i18n::trf("{} 个直播间", &[&len])
             } else {
                 crate::i18n::trf("{} 条", &[&len])
             };
-            self.status_detail.clear();
-            if let Ok(v) = std::env::var("BILI_SEL") {
-                if let Ok(v) = v.parse::<i32>() {
-                    self.sel = v;
-                }
+            self.status.detail.clear();
+            if let Some(v) = self.launch.sel {
+                self.nav.sel = v;
             }
         }
     }
 
-    pub(in crate::app) fn list_more(&mut self, source: usize, items: Vec<model::Item>) {
-        self.home_dirty = true;
-        self.loading_more[source] = false;
+    pub(in crate::app) fn list_more(&mut self, source: FeedSource, items: Vec<model::Item>) {
+        self.home.dirty = true;
+        let slot = &mut self.home.feeds[source];
+        slot.loading_more = false;
         if items.is_empty() {
-            self.has_more[source] = false;
+            slot.has_more = false;
             return;
         }
-        let mut known: HashSet<String> = self.lists[source]
-            .iter()
-            .map(|item| item.bvid.clone())
-            .collect();
+        let mut known: HashSet<String> = slot.items.iter().map(|item| item.bvid.clone()).collect();
         let added: Vec<model::Item> = items
             .into_iter()
             .filter(|item| known.insert(item.bvid.clone()))
             .collect();
         if added.is_empty() {
-            self.has_more[source] = false;
+            slot.has_more = false;
             return;
         }
-        self.pages[source] += 1;
-        self.lists[source].extend(added.clone());
-        self.covers[source].extend(vec![None; added.len()]);
-        if std::env::var("BILI_DUMP").is_ok() {
+        slot.page += 1;
+        slot.items.extend(added.clone());
+        slot.covers.extend(vec![None; added.len()]);
+        let total = slot.items.len();
+        let page = slot.page;
+        let request = slot.request;
+        let cancel = slot.cover_cancel.token();
+        if self.launch.dump_paging {
             eprintln!(
-                "MORE tab={} page={} add={} total={}",
-                source,
-                self.pages[source],
-                added.len(),
-                self.lists[source].len()
+                "MORE source={source:?} page={page} add={} total={total}",
+                added.len()
             );
         }
-        tasks::spawn_covers(source, added, self.tx.clone());
-        if source == self.tab.index() && self.page == Page::Home {
-            self.status = if source == crate::HomeTab::Live.index() {
-                crate::i18n::trf("{} 个直播间", &[&self.lists[source].len()])
+        tasks::spawn_covers(
+            CoverSource::Feed(source),
+            request,
+            added,
+            cancel,
+            self.tx.clone(),
+        );
+        if list_source(self.nav.tab, self.nav.mine_feed) == Some(source)
+            && self.nav.page == Page::Home
+        {
+            self.status.text = if source == FeedSource::Live {
+                crate::i18n::trf("{} 个直播间", &[&total])
             } else {
-                crate::i18n::trf("{} 条", &[&self.lists[source].len()])
+                crate::i18n::trf("{} 条", &[&total])
             };
-            self.status_detail.clear();
+            self.status.detail.clear();
         }
     }
 
-    pub(in crate::app) fn list_error(&mut self, source: usize, msg: String) {
+    pub(in crate::app) fn account_error(&mut self, msg: String) {
+        let (friendly, tech) = split_error(msg);
+        self.status.text = friendly;
+        self.status.detail = tech;
+    }
+
+    pub(in crate::app) fn list_error(&mut self, source: FeedSource, msg: String) {
         let g_status = self.ui.global::<crate::Status>();
-        let (friendly, tech) = match msg.split_once('\n') {
-            Some((a, b)) => (a.to_string(), b.to_string()),
-            None => (msg, String::new()),
-        };
-        if source == 9 {
-            self.status = friendly;
-            self.status_detail = tech;
-        } else if list_source(self.tab, self.mine_detail) == Some(source) {
-            self.loading = false;
-            if self.page == Page::Home {
-                self.status = friendly;
-                // 仅有技术细节时视为接口失败，未登录等提示只显示空状态
+        let (friendly, tech) = split_error(msg);
+        if list_source(self.nav.tab, self.nav.mine_feed) == Some(source) {
+            self.home.loading = false;
+            if self.nav.page == Page::Home {
+                self.status.text = friendly;
+                // 带有技术细节时视为接口失败，未登录等提示仅展示空状态
                 if !tech.is_empty() {
                     g_status.set_bar(crate::i18n::tr("加载失败").into());
                     g_status.set_bar_sticky(false);
                 }
-                self.status_detail = tech;
+                self.status.detail = tech;
             }
         }
     }
 
     pub(in crate::app) fn cover_loaded(
         &mut self,
-        source: usize,
+        target: CoverSource,
+        request: u64,
         bvid: String,
         (w, h, raw): crate::cache::Pixels,
     ) {
-        let (items, covers, dirty) = match source {
-            0..super::COLLECTION_SOURCE => (
-                &self.lists[source],
-                &mut self.covers[source],
-                &mut self.home_dirty,
-            ),
-            super::COLLECTION_SOURCE => (
-                &self.collection.items,
-                &mut self.collection.covers,
-                &mut self.collection_dirty,
-            ),
-            _ => return,
+        let (items, covers, dirty) = match target {
+            CoverSource::Feed(source) => {
+                if request != self.home.feeds[source].request {
+                    return;
+                }
+                let slot = &mut self.home.feeds[source];
+                (&slot.items, &mut slot.covers, &mut self.home.dirty)
+            }
+            CoverSource::Collection => {
+                if request != self.collection.request {
+                    return;
+                }
+                (
+                    &self.collection.items,
+                    &mut self.collection.covers,
+                    &mut self.collection.dirty,
+                )
+            }
         };
         let Some(index) = items.iter().position(|item| item.bvid == bvid) else {
             return;
         };
         if let Some(cover) = covers.get_mut(index) {
-            *cover = Some(util::raw_to_image(w, h, &raw));
+            *cover = Some(image::raw_to_image(w, h, &raw));
             *dirty = true;
         }
+    }
+}
+
+fn split_error(msg: String) -> (String, String) {
+    match msg.split_once('\n') {
+        Some((friendly, tech)) => (friendly.to_string(), tech.to_string()),
+        None => (msg, String::new()),
     }
 }

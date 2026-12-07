@@ -1,3 +1,5 @@
+use super::input::{Dir, Key};
+use super::navigation::NavCommand;
 use super::*;
 use slint::ComponentHandle as _;
 
@@ -12,6 +14,7 @@ pub(super) struct Favorites {
     pub error: String,
     pub request: u64,
     pub dirty: bool,
+    pub cover_cancel: tasks::CancelSource,
 }
 
 impl App {
@@ -35,14 +38,15 @@ impl App {
                     .filter(|folder| !self.favorites.covers.contains_key(&folder.id))
                     .cloned()
                     .collect();
-                tasks::load_favorite_covers(missing, request, self.tx.clone());
+                let (_, cancel) = self.favorites.cover_cancel.next();
+                tasks::load_favorite_covers(missing, request, cancel, self.tx.clone());
                 self.favorites.folders = folders;
                 self.favorites.loaded = true;
                 self.favorites.dirty = true;
             }
             Err(error) => self.favorites.error = error,
         }
-        if self.page == Page::Player {
+        if self.nav.page == Page::Player {
             self.show_favorite_choices();
         }
     }
@@ -51,12 +55,13 @@ impl App {
         if self.favorites.loading {
             return;
         }
-        if let Some(cookies) = &self.cookies {
+        if let Some(cookies) = &self.account.cookies {
             self.favorites.loading = true;
             self.favorites.error.clear();
             self.favorites.request += 1;
+            self.favorites.cover_cancel.cancel();
             tasks::load_favorites(
-                self.mid.clone(),
+                self.account.mid.clone(),
                 cookies.clone(),
                 self.favorites.request,
                 force,
@@ -65,31 +70,37 @@ impl App {
         }
     }
 
-    pub(super) fn favorites_key(&mut self, key: &str) {
+    pub(super) fn favorites_key(&mut self, key: Key) {
         let previous = self.favorites.selection;
         match key {
-            "UP" => self.favorites.selection = previous.saturating_sub(1),
-            "DOWN" => {
+            Key::Dir(Dir::Up) => self.favorites.selection = previous.saturating_sub(1),
+            Key::Dir(Dir::Down) => {
                 self.favorites.selection =
                     (previous + 1).min(self.favorites.folders.len().saturating_sub(1))
             }
-            "LEFT" => self.favorites.selection = previous.saturating_sub(4),
-            "RIGHT" => {
+            Key::Dir(Dir::Left) => self.favorites.selection = previous.saturating_sub(4),
+            Key::Dir(Dir::Right) => {
                 self.favorites.selection =
                     (previous + 4).min(self.favorites.folders.len().saturating_sub(1))
             }
-            "ENTER" | "SPACE" => {
-                self.requested_folder = self.favorites.folders.get(previous).cloned();
+            Key::Enter | Key::Space => {
+                if let Some(folder) = self.favorites.folders.get(previous).cloned() {
+                    self.request_nav(NavCommand::Collection(model::VideoSource::Favorites(
+                        folder,
+                    )));
+                }
             }
-            "r" => self.load_favorites(true),
-            "ESC" | "BACKSPACE" => self.go_back = true,
+            Key::Char('r') => self.load_favorites(true),
+            Key::Esc | Key::Backspace => self.request_nav(NavCommand::Back),
             _ => {}
         }
         self.favorites.dirty |= previous != self.favorites.selection;
     }
 
     pub(super) fn sync_favorites(&mut self) {
-        if self.page != Page::Favorites && !(self.page == Page::Home && self.tab == HomeTab::Mine) {
+        if self.nav.page != Page::Favorites
+            && !(self.nav.page == Page::Home && self.nav.tab == HomeTab::Mine)
+        {
             return;
         }
         if !self.favorites.loaded && self.favorites.error.is_empty() {
@@ -121,7 +132,12 @@ impl App {
                     .map(|folder| crate::FavoriteRow {
                         title: folder.title.as_str().into(),
                         count: crate::i18n::trf("{} 条", &[&folder.count]).into(),
-                        visibility: if folder.private { crate::i18n::tr("私密") } else { crate::i18n::tr("公开") }.into(),
+                        visibility: if folder.private {
+                            crate::i18n::tr("私密")
+                        } else {
+                            crate::i18n::tr("公开")
+                        }
+                        .into(),
                         cover: self
                             .favorites
                             .covers

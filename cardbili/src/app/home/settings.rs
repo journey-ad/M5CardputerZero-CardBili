@@ -1,59 +1,81 @@
+use super::super::input::{Dir, Key};
+use super::super::navigation::NavCommand;
+use super::super::overlays::SettingsChoiceModal;
 use super::super::*;
-use crate::SettingsItem;
-use slint::ComponentHandle as _;
-use slint::Model;
+use crate::{SettingsItem, SettingsKind};
+use slint::{ComponentHandle as _, Model as _};
 
 mod choice;
 
 impl App {
-    pub(in crate::app) fn settings_key(&mut self, key: &str) {
-        let preferences = self.ui.global::<crate::Preferences>();
-        let settings_page = self.ui.global::<crate::SettingsPage>();
-        let groups: Vec<_> = settings_page.get_groups().iter().collect();
-        let total = groups.iter().map(|group| group.rows.row_count()).sum::<usize>() as i32;
-        let row = groups
+    pub(super) fn settings_item_count(&self) -> i32 {
+        self.ui
+            .global::<crate::SettingsPage>()
+            .get_groups()
             .iter()
-            .flat_map(|group| group.rows.iter())
-            .nth(self.sel as usize);
-        let Some(row) = row else {
+            .map(|group| group.rows.row_count() as i32)
+            .sum()
+    }
+
+    pub(in crate::app) fn settings_key(&mut self, key: Key) {
+        let groups = self.ui.global::<crate::SettingsPage>().get_groups();
+        let total: i32 = groups
+            .iter()
+            .map(|group| group.rows.row_count() as i32)
+            .sum();
+        let mut remaining = self.nav.sel.max(0) as usize;
+        let mut found = None;
+        for group in groups.iter() {
+            let count = group.rows.row_count();
+            if remaining < count {
+                found = group.rows.row_data(remaining);
+                break;
+            }
+            remaining -= count;
+        }
+        let Some(row) = found else {
             return;
         };
         // 上下方向键在首尾设置项之间循环
         let step = match key {
-            "UP" => {
-                self.sel = (self.sel - 1).rem_euclid(total);
+            Key::Dir(Dir::Up) => {
+                self.nav.sel = (self.nav.sel - 1).rem_euclid(total);
                 return;
             }
-            "DOWN" => {
-                self.sel = (self.sel + 1).rem_euclid(total);
+            Key::Dir(Dir::Down) => {
+                self.nav.sel = (self.nav.sel + 1).rem_euclid(total);
                 return;
             }
-            "ESC" | "BACKSPACE" => {
-                self.tab = HomeTab::Recommended;
-                self.sel = 0;
+            Key::Esc | Key::Backspace => {
+                self.nav.tab = HomeTab::Recommended;
+                self.nav.sel = 0;
                 return;
             }
-            "LEFT" => -1,
-            "RIGHT" => 1,
-            "ENTER" | "SPACE" => 0,
+            Key::Dir(Dir::Left) => -1,
+            Key::Dir(Dir::Right) => 1,
+            Key::Enter | Key::Space => 0,
             _ => return,
         };
-        if row.kind == crate::SettingsKind::Choice {
-            if row.item == SettingsItem::ScaleAlgorithm && self.settings.pixel_optimize {
+        if row.kind == SettingsKind::Choice {
+            if row.disabled
+                || (row.item == SettingsItem::ScaleAlgorithm && self.settings.pixel_optimize)
+            {
                 return;
             }
             let (options, current) = self.settings_choices(row.item);
             if step == 0 {
-                let panel = self.ui.global::<crate::SettingsChoice>();
-                panel.set_item(row.item);
-                panel.set_title(row.label);
-                panel.set_options(ModelRc::new(VecModel::from(options)));
-                panel.set_current(current);
-                panel.set_selected(current);
-                panel.set_first((current - panel.get_visible_count() + 1).max(0));
-                panel.set_open(true);
-                self.direction_hold = None;
-                self.return_hold = None;
+                let visible = options.len().min(4) as i32;
+                let first = (current - visible + 1).max(0) as usize;
+                self.overlays.settings_choice = Some(SettingsChoiceModal {
+                    item: row.item,
+                    title: row.label.into(),
+                    options,
+                    current,
+                    selected: current,
+                    first,
+                });
+                self.input.direction_hold = None;
+                self.input.return_hold = None;
             } else {
                 let count = options.len() as i32;
                 let selected = if row.item == SettingsItem::DanmakuOpacity {
@@ -84,7 +106,7 @@ impl App {
             }
             SettingsItem::Cdn if step == 0 => self.open_cdn(),
             SettingsItem::Cache if step == 0 => {
-                if !preferences.get_cache_busy() {
+                if !self.status.cache_busy {
                     self.confirm(
                         confirmation::Action::ClearCache,
                         crate::i18n::tr("清理缓存"),
@@ -93,29 +115,33 @@ impl App {
                     );
                 }
             }
-            SettingsItem::About if step == 0 => self.requested_about = true,
+            SettingsItem::About if step == 0 => self.request_nav(NavCommand::About),
             _ => {}
         }
     }
 
     // 选中行超出视口时滚动，分组首项同时显示标题
-    pub(in crate::app) fn sync_settings_scroll(&self) {
+    pub(in crate::app) fn sync_settings_scroll(&mut self) {
         let settings_page = self.ui.global::<crate::SettingsPage>();
+        let groups = settings_page.get_groups();
         let video_h = self.ui.global::<crate::Layout>().get_video_height();
         let visible = visible_rows(video_h, 4.0, 24.0);
         let mut start = 0;
-        for (index, group) in settings_page.get_groups().iter().enumerate() {
+        for (index, group) in groups.iter().enumerate() {
             let end = start + group.rows.row_count() as i32;
-            if self.sel < end {
-                settings_page.set_selected_group(index as i32);
-                settings_page.set_selected_row(self.sel - start);
+            if self.nav.sel < end {
+                let selected_group = index as i32;
+                let selected_row = self.nav.sel - start;
                 // 各分组标题占一行
-                let line = self.sel as usize + index + 1;
-                let mut first = ensure_visible(settings_page.get_first_line() as usize, line, visible);
+                let line = self.nav.sel as usize + index + 1;
+                let mut first = ensure_visible(self.home.settings_first_line, line, visible);
                 // 选中某组第一项时，把该组标题一并留在视口内
-                if self.sel == start {
+                if self.nav.sel == start {
                     first = first.min(line - 1);
                 }
+                self.home.settings_first_line = first;
+                settings_page.set_selected_group(selected_group);
+                settings_page.set_selected_row(selected_row);
                 settings_page.set_first_line(first as i32);
                 break;
             }
@@ -125,7 +151,9 @@ impl App {
 
     fn toggle_record_history(&mut self) {
         self.settings.record_history = !self.settings.record_history;
-        self.history.set_enabled(self.settings.record_history);
+        self.playback
+            .history_reporter
+            .set_enabled(self.settings.record_history);
         self.settings_changed = true;
     }
 

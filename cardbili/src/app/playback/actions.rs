@@ -1,5 +1,6 @@
 use super::super::*;
 use super::{TripleFeedback, TRIPLE_HOLD_DELAY};
+use super::super::navigation::NavCommand;
 use slint::ComponentHandle as _;
 
 #[derive(Default)]
@@ -14,10 +15,10 @@ pub(in crate::app) struct Controls {
 
 impl App {
     pub(in crate::app) fn liked_loaded(&mut self, request: u64, result: Result<bool, String>) {
-        if self.page == Page::Player && request == self.play_request {
-            self.controls.busy = false;
+        if self.nav.page == Page::Player && request == self.playback.request {
+            self.playback.controls.busy = false;
             match result {
-                Ok(liked) => self.controls.liked = Some(liked),
+                Ok(liked) => self.playback.controls.liked = Some(liked),
                 Err(error) => self.toast(&error.replace('\n', " · ")),
             }
         }
@@ -28,13 +29,13 @@ impl App {
         request: u64,
         result: Result<model::ReactionResult, String>,
     ) {
-        if self.page == Page::Player && request == self.play_request {
-            self.controls.busy = false;
+        if self.nav.page == Page::Player && request == self.playback.request {
+            self.playback.controls.busy = false;
             match result {
                 Ok(result) => {
                     self.finish_triple(result.triple_complete);
                     if let Some(liked) = result.liked {
-                        self.controls.liked = Some(liked);
+                        self.playback.controls.liked = Some(liked);
                     }
                     self.toast(&result.message);
                 }
@@ -53,47 +54,47 @@ impl App {
     }
 
     pub(in crate::app) fn refresh_liked(&mut self) {
-        self.controls.liked = None;
-        self.controls.busy = false;
-        if let (Some(info), Some(cookies)) = (&self.current_play, &self.cookies) {
-            self.controls.busy = true;
+        self.playback.controls.liked = None;
+        self.playback.controls.busy = false;
+        if let (Some(info), Some(cookies)) = (self.playback.session.current_vod(), &self.account.cookies) {
+            self.playback.controls.busy = true;
             tasks::playback::fetch_liked(
                 info.bvid.clone(),
                 cookies.clone(),
-                self.play_request,
+                self.playback.request,
                 self.tx.clone(),
             );
         }
     }
 
     pub(in crate::app) fn like_press(&mut self) {
-        if self.current_play.is_none() {
+        if self.playback.session.current_vod().is_none() {
             return;
         }
-        if self.cookies.is_none() {
-            self.requested_login = true;
+        if self.account.cookies.is_none() {
+            self.request_nav(NavCommand::Login);
             return;
         }
-        if self.controls.busy {
+        if self.playback.controls.busy {
             return;
         }
-        if self.controls.liked.is_none() {
+        if self.playback.controls.liked.is_none() {
             self.refresh_liked();
             return;
         }
-        self.controls.triple = None;
-        self.controls.like_hold = Some((Instant::now(), false));
+        self.playback.controls.triple = None;
+        self.playback.controls.like_hold = Some((Instant::now(), false));
     }
 
     pub(in crate::app) fn like_release(&mut self, cancel: bool) {
         let status = self.ui.global::<crate::Status>();
-        if let Some((since, submitted)) = self.controls.like_hold.take() {
+        if let Some((since, submitted)) = self.playback.controls.like_hold.take() {
             if !submitted {
                 status.set_bar("".into());
                 status.set_bar_sticky(false);
                 if !cancel && since.elapsed() < TRIPLE_HOLD_DELAY {
                     self.react(model::VideoAction::Like(
-                        !self.controls.liked.unwrap_or(false),
+                        !self.playback.controls.liked.unwrap_or(false),
                     ));
                 }
             }
@@ -101,17 +102,19 @@ impl App {
     }
 
     pub(in crate::app) fn react(&mut self, action: model::VideoAction) {
-        if self.controls.busy {
+        if self.playback.controls.busy {
             return;
         }
-        if let (Some(info), Some(cookies)) = (&self.current_play, &self.cookies) {
-            self.controls.busy = true;
+        if let (Some(info), Some(cookies)) = (self.playback.session.current_vod(), &self.account.cookies) {
+            let aid = info.aid;
+            let bvid = info.bvid.clone();
+            self.playback.controls.busy = true;
             tasks::playback::react(
-                info.aid,
-                info.bvid.clone(),
+                aid,
+                bvid,
                 cookies.clone(),
                 action,
-                self.play_request,
+                self.playback.request,
                 self.tx.clone(),
             );
         }
@@ -132,13 +135,13 @@ impl App {
 
     pub(in crate::app) fn tick_like(&mut self) {
         let status = self.ui.global::<crate::Status>();
-        if self.page != Page::Player {
+        if self.nav.page != Page::Player {
             return;
         }
-        if let Some((since, submitted)) = self.controls.like_hold.as_mut() {
+        if let Some((since, submitted)) = self.playback.controls.like_hold.as_mut() {
             if !*submitted && since.elapsed() >= TRIPLE_HOLD_DELAY + Duration::from_secs(2) {
                 *submitted = true;
-                self.controls.triple = Some(TripleFeedback::Pending(Instant::now()));
+                self.playback.controls.triple = Some(TripleFeedback::Pending(Instant::now()));
                 status.set_bar("".into());
                 status.set_bar_sticky(false);
                 self.react(model::VideoAction::Triple);
@@ -147,7 +150,7 @@ impl App {
     }
 
     pub(in crate::app) fn change_speed(&mut self) {
-        if let Some(player) = self.player.as_mut() {
+        if let Some(player) = self.playback.player.as_mut() {
             if let Err(error) = player.cycle_rate() {
                 self.toast(&error.replace('\n', " · "));
             }
@@ -155,23 +158,29 @@ impl App {
     }
 
     pub(in crate::app) fn toggle_danmaku(&mut self) {
-        self.controls.danmaku_enabled = !self.controls.danmaku_enabled;
-        if self.controls.danmaku_enabled {
-            if self.live.is_some() {
-                if let Some(player) = &self.player {
-                    self.danmaku_view.update_rows(
-                        self.live_engine
-                            .rows_at(player.position(self.frames_in_seg)),
-                    );
+        self.playback.controls.danmaku_enabled = !self.playback.controls.danmaku_enabled;
+        if self.playback.controls.danmaku_enabled {
+            if let Some(player) = &self.playback.player {
+                let position = player.position(self.playback.frames_in_seg);
+                match &self.playback.session {
+                    super::PlaybackSession::Live(live) => {
+                        self.playback
+                            .danmaku_view
+                            .update_rows(live.engine.rows_at(position));
+                    }
+                    super::PlaybackSession::Vod(vod) => {
+                        if let Some(engine) = &vod.danmaku {
+                            self.playback.danmaku_view.update(engine, position);
+                        }
+                    }
+                    super::PlaybackSession::None => {}
                 }
             }
-            if let (Some(player), Some(engine)) = (&self.player, &self.danmaku) {
-                self.danmaku_view
-                    .update(engine, player.position(self.frames_in_seg));
-            }
         } else {
-            self.live_engine = danmaku::LiveEngine::default();
-            self.danmaku_view.hide();
+            if let Some(live) = self.playback.session.live_mut() {
+                live.engine = danmaku::LiveEngine::default();
+            }
+            self.playback.danmaku_view.hide();
         }
     }
 }

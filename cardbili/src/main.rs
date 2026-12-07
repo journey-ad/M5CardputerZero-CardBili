@@ -8,72 +8,25 @@ mod cache;
 mod cdn;
 mod danmaku;
 mod diagnostics;
+mod emoji;
 mod fonts;
 mod i18n;
-mod emoji;
-mod title_i18n;
-mod menu;
 mod live_danmaku;
-mod super_chat;
+mod menu;
 mod model;
+mod msg;
 mod net;
+mod paths;
 mod player;
 mod settings;
+mod super_chat;
 mod tasks;
-mod util;
+mod title_i18n;
 mod voice;
 
-slint::include_modules!();
+pub use msg::Msg;
 
-pub enum Msg {
-    Voice(u64, voice::Event),
-    CompositionSent(u64, Result<Option<model::Comment>, String>),
-    Confirmed(bool),
-    CacheUsage(Result<u64, String>),
-    CacheCleared(Result<(), String>),
-    CdnSpeed(u64, usize, String),
-    Chapters(i64, Result<Vec<model::Chapter>, String>),
-    Watching(u64, Result<String, String>),
-    Liked(u64, Result<bool, String>),
-    Reaction(u64, Result<model::ReactionResult, String>),
-    Comments(u64, u32, Result<model::CommentPage, String>),
-    CommentEmotes(Vec<(String, u32, cache::Pixels)>),
-    Frame(u64),
-    Volume(Result<player::volume::Level, String>),
-    PlaybackEnded(u64),
-    PlaybackFailed(u64, String),
-    ListLoaded(usize, Vec<model::Item>),
-    ListMore(usize, Vec<model::Item>),
-    Dynamic(u64, String, Result<model::DynamicPage, String>),
-    History(u64, bool, Result<model::HistoryPage, String>),
-    Favorites(u64, Result<Vec<model::FavoriteFolder>, String>),
-    FavoriteCover(u64, i64, cache::Pixels),
-    FollowingTags(u64, Result<Vec<api::FollowingTag>, String>),
-    FollowingGroup(u64, i64, u32, Result<model::FollowingPage, String>),
-    Err(usize, String),
-    SubtitleTracks(u64, Result<Vec<model::SubtitleTrack>, String>),
-    AudioTracks(u64, Result<Vec<model::AudioTrack>, String>),
-    SubtitleCues(u64, i32, Result<Vec<model::SubtitleCue>, String>),
-    AudioSwitched(u64, i32, Result<api::Streams, String>),
-    PlayReady(u64, Result<model::PlayInfo, String>),
-    LiveReady(u64, Result<model::LiveInfo, api::live::RoomError>),
-    LiveAreas(Result<Vec<model::LiveArea>, String>),
-    LiveList(u64, u32, Result<model::LivePage, String>),
-    Danmaku(u64, danmaku::Engine),
-    QrReady(u64, String),
-    QrStatus(u64, String),
-    QrDone(u64, net::session::Login),
-    Cover(usize, String, u32, u32, Vec<u8>),
-    Acct(model::Account, Option<cache::Pixels>),
-    FollowingAvatar(u64, String, cache::Pixels),
-    Detail(u64, model::Detail, u32, u32, Vec<u8>),
-    DetailError(u64, String),
-    Collection(u64, u32, Result<model::VideoPage, String>),
-    AuthorProfile(
-        u64,
-        Result<(model::AuthorProfile, Option<cache::Pixels>), String>,
-    ),
-}
+slint::include_modules!();
 
 fn main() {
     let mut settings = settings::Settings::load();

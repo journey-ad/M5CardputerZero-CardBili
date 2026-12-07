@@ -1,6 +1,5 @@
-import { HomeTab, Page, VideoLayout, MenuPosition } from "types.slint";
+import { HomeTab, Page, VideoLayout, MenuPosition, TrackMenu, PlayerMenuAction } from "types.slint";
 import { Icons } from "components/base/icons.slint";
-// 页面与组件共用的全局状态
 import { Cmt, DmRow, VideoRow, FavoriteRow, FollowingRow, HistoryHeader, SuperChatRow } from "common.slint";
 
 // 界面语言：lang 为 0 时显示中文原文，否则由 Rust 按 i18n/*.po 查表
@@ -11,16 +10,6 @@ export global I18n {
     public pure function tr(text: string) -> string {
         return self.lang == 0 ? text : self.lookup(text);
     }
-}
-
-// 导航与交互态
-export global Nav {
-    in-out property <Page> page: Page.home;
-    in-out property <HomeTab> tab: HomeTab.recommended;
-    in-out property <int> sel: 0;
-    in-out property <VideoLayout> view: VideoLayout.list;
-    in-out property <bool> help: false;
-    in-out property <bool> mine-detail: false;
 }
 
 // 页面可视区域由窗口、页头、侧栏和底栏共同确定
@@ -35,7 +24,68 @@ export global Layout {
     out property <length> video-height: self.window-height - self.video-y - self.bottom-bar-height;
 }
 
-// 列表数据与状态
+// 导航与弹窗开关态（均由 Rust 单向同步）
+export global Nav {
+    in-out property <Page> page: Page.home;
+    in-out property <HomeTab> tab: HomeTab.recommended;
+    in-out property <int> sel: 0;
+    in-out property <VideoLayout> view: VideoLayout.list;
+    in-out property <bool> help: false;
+    in-out property <bool> mine-detail: false;
+}
+
+// 底部实体按键栏标签
+export global Menu {
+    in-out property <[string]> labels: [];
+}
+
+// 通用状态文本：首页状态栏、空状态、播放占位与顶部浮动提示共用
+export global Status {
+    in-out property <string> status: "";
+    in-out property <int> loading-dots: -1;
+    in-out property <string> detail: "";
+    in-out property <string> bar: "";
+    in-out property <bool> bar-sticky: false;
+}
+
+// 静态文案与关于页滚动状态
+export global Meta {
+    in-out property <string> about-text: "";
+    in-out property <length> about-content-h: 0px;
+    // 页签每格约 53px（含图标），英文使用专门短词
+    in-out property <[string]> tab-names: I18n.lang == 0
+        ? ["推荐", "热门", "动态", "直播", "我的", "设置"]
+        : ["Home", "Hot", "Feed", "Live", "Me", "Prefs"];
+    in-out property <length> tab-label-max-width: 0px;
+    in-out property <string> version: "";
+    in-out property <length> about-scroll: 0px;
+}
+
+// 应用设置展示模型（选项文案由 Rust 统一生成并同步）
+export global Preferences {
+    in-out property <bool> danmaku-default: true;
+    in-out property <bool> record-history: true;
+    in-out property <bool> debug-log: false;
+    in-out property <bool> color-emoji: true;
+    in-out property <bool> pixel-optimize: false;
+    in-out property <bool> voice-add-spaces: false;
+    in-out property <int> danmaku-opacity: 90;
+    in-out property <MenuPosition> menu-position: MenuPosition.top;
+    in-out property <string> menu-position-name: "";
+    in-out property <string> list-style-name: "";
+    in-out property <string> danmaku-opacity-text: "90%";
+    in-out property <string> emoji-style-sample: "😀😆😎";
+    in-out property <string> language-name: "";
+    in-out property <string> translate-provider-name: "";
+    in-out property <string> voice-backend-name: "";
+    in-out property <string> voice-punctuation-name: "";
+    in-out property <string> scale-algorithm-name: "";
+    in-out property <string> cdn-name: "";
+    in-out property <string> cache-size: I18n.tr("统计中…");
+    in-out property <bool> cache-busy: false;
+}
+
+// 视频列表与网格模型
 export global ListModel {
     in-out property <[VideoRow]> rows: [];
     in-out property <[HistoryHeader]> headers: [];
@@ -60,27 +110,7 @@ export global ListModel {
     in-out property <length> title-shift: 0px;
 }
 
-// 直播分区：目录、选择位置与加载状态
-export global LiveAreas {
-    callback key(string);
-    in-out property <bool> open: false;
-    in-out property <bool> loading: false;
-    in-out property <string> error: "";
-    in-out property <string> title: I18n.tr("选择直播分区");
-    in-out property <[string]> rows: [];
-    in-out property <int> selected: 0;
-}
-
-// 通用状态文本：首页状态栏、空状态、播放占位共用
-export global Status {
-    in-out property <string> status: "";
-    in-out property <int> loading-dots: -1;
-    in-out property <string> detail: "";
-    in-out property <string> bar: "";
-    in-out property <bool> bar-sticky: false;
-}
-
-// 账号
+// 账号与用户列表
 export global Account {
     in-out property <bool> logged: false;
     in-out property <bool> known: false;
@@ -92,32 +122,97 @@ export global Account {
     in-out property <bool> has-avatar: false;
 }
 
-// 技术统计图表的一列采样
+export global Login {
+    in-out property <image> qr;
+    in-out property <bool> has-qr: false;
+    in-out property <string> qr-status: "";
+}
+
+export global Favorite {
+    in-out property <[FavoriteRow]> folders: [];
+    in-out property <int> selected: 0;
+    in-out property <bool> loading: false;
+    in-out property <string> error: "";
+}
+
+export global Following {
+    in-out property <[FollowingRow]> rows: [];
+    in-out property <int> selected: 0;
+    in-out property <bool> loading: false;
+    in-out property <string> error: "";
+}
+
+export global Collection {
+    in-out property <string> title;
+    in-out property <string> empty;
+    in-out property <bool> is-author: false;
+    in-out property <string> name: "";
+    in-out property <string> uid: "";
+    in-out property <string> level: "";
+    in-out property <string> followers: "";
+    in-out property <image> avatar;
+    in-out property <bool> has-avatar: false;
+    in-out property <bool> loading: false;
+    in-out property <string> error: "";
+}
+
+// 视频详情
+export global Detail {
+    in-out property <length> title-shift: 0px;
+    in-out property <bool> loading: false;
+    in-out property <string> error: "";
+    in-out property <string> title: "";
+    in-out property <string> bvid: "";
+    in-out property <[string]> metrics: [];
+    in-out property <string> desc: "";
+    in-out property <string> owner: "";
+    in-out property <image> cover;
+    in-out property <bool> has-cover: false;
+    in-out property <length> scroll: 0px;
+    in-out property <length> thumb-h: 0px;
+    in-out property <length> thumb-y: 0px;
+    in-out property <length> content-h: 0px;
+    in-out property <length> viewport-h: 0px;
+    in-out property <length> title-width: 0px;
+    in-out property <length> title-text-width: 0px;
+}
+
+// 技术统计图表采样与文本行
 export struct MeterSample {
     base: color,
     top: color,
     fill: length,
 }
 
-// 技术统计的一行文本
 export struct StatLine {
     label: string,
     value: string,
 }
 
-export enum TrackMenu { closed, subtitle, audio, favorite }
-
 export struct PlayerMenuItem {
-    action: string,
+    action: PlayerMenuAction,
     label: string,
     icon: image,
     value: string,
     dropdown: bool,
 }
 
-// 播放
+// 播放器与更多菜单
 export global Player {
-    callback key(string);
+    callback toggle-play();
+    callback refresh();
+    callback open-sections();
+    callback like-press();
+    callback like-release(bool);
+    callback toggle-subtitle();
+    callback open-super-chat();
+    callback danmaku-press();
+    callback danmaku-release(bool);
+    callback toggle-menu();
+    callback close-menu();
+    callback menu-action(PlayerMenuAction);
+    callback select-track(TrackMenu, int);
+
     in-out property <bool> liked: false;
     in-out property <bool> reaction-busy: false;
     // 0 隐藏，1 长按，2 请求中，3 已完成
@@ -142,7 +237,6 @@ export global Player {
     in-out property <bool> finished: false;
     in-out property <bool> controls-visible: true;
     in-out property <bool> live: false;
-    // 更多菜单与技术统计
     in-out property <bool> menu-open: false;
     in-out property <bool> stats-on: false;
     in-out property <string> subtitle-text: "";
@@ -157,24 +251,22 @@ export global Player {
     in-out property <bool> favorite-loading: false;
     out property <[PlayerMenuItem]> menu-items: self.live ? self.live-menu-items : self.video-menu-items;
     private property <[PlayerMenuItem]> live-menu-items: [
-        { action: "stats", label: I18n.tr("视频统计信息"), icon: Icons.chart },
+        { action: PlayerMenuAction.stats, label: I18n.tr("视频统计信息"), icon: Icons.chart },
     ];
     private property <[PlayerMenuItem]> video-menu-items: [
-        { action: "coin", label: I18n.tr("投币"), icon: Icons.coins },
-        { action: "favorite", label: I18n.tr("收藏"), icon: Icons.bookmark },
-        { action: "comments", label: I18n.tr("查看评论"), icon: Icons.comment-text },
-        { action: "speed", label: I18n.tr("倍速"), icon: Icons.play, value: self.speed-text },
-        { action: "subtitle", label: I18n.tr("字幕"), icon: Icons.captions, value: self.subtitle-selected > 0 ? self.subtitle-labels[self.subtitle-selected] : I18n.tr("关闭"), dropdown: true },
-        { action: "audio", label: I18n.tr("音轨"), icon: Icons.music, value: self.audio-labels[self.audio-selected], dropdown: true },
-        { action: "stats", label: I18n.tr("视频统计信息"), icon: Icons.chart },
+        { action: PlayerMenuAction.coin, label: I18n.tr("投币"), icon: Icons.coins },
+        { action: PlayerMenuAction.favorite, label: I18n.tr("收藏"), icon: Icons.bookmark },
+        { action: PlayerMenuAction.comments, label: I18n.tr("查看评论"), icon: Icons.comment-text },
+        { action: PlayerMenuAction.speed, label: I18n.tr("倍速"), icon: Icons.play, value: self.speed-text },
+        { action: PlayerMenuAction.subtitle, label: I18n.tr("字幕"), icon: Icons.captions, value: self.subtitle-selected > 0 ? self.subtitle-labels[self.subtitle-selected] : I18n.tr("关闭"), dropdown: true },
+        { action: PlayerMenuAction.audio, label: I18n.tr("音轨"), icon: Icons.music, value: self.audio-labels[self.audio-selected], dropdown: true },
+        { action: PlayerMenuAction.stats, label: I18n.tr("视频统计信息"), icon: Icons.chart },
     ];
-    in-out property <TrackMenu> track-menu: closed;
+    in-out property <TrackMenu> track-menu: TrackMenu.closed;
     out property <[string]> track-labels: track-menu == TrackMenu.subtitle ? subtitle-labels : (track-menu == TrackMenu.audio ? audio-labels : favorite-labels);
     out property <int> track-visible-count: min(6, track-labels.length);
     out property <string> track-title: track-menu == TrackMenu.subtitle ? I18n.tr("字幕") : (track-menu == TrackMenu.audio ? I18n.tr("音轨") : I18n.tr("收藏到"));
     out property <image> track-icon: track-menu == TrackMenu.subtitle ? Icons.captions : (track-menu == TrackMenu.audio ? Icons.music : Icons.bookmark);
-    out property <string> track-action: track-menu == TrackMenu.subtitle ? "sub:" : (track-menu == TrackMenu.audio ? "audio:" : "fav:");
-    // 技术统计的文本行与图表
     in-out property <[StatLine]> stat-head: [];
     in-out property <[StatLine]> stat-tail: [];
     in-out property <[MeterSample]> buffer-samples: [];
@@ -189,8 +281,21 @@ export global Danmaku {
     in-out property <[DmRow]> rows: [];
 }
 
-// 直播醒目留言：入口、弹窗列表、倒计时与滚动位置
+// 弹窗与覆盖面板状态
+export global LiveAreas {
+    callback select(int);
+    callback close();
+    in-out property <bool> open: false;
+    in-out property <bool> loading: false;
+    in-out property <string> error: "";
+    in-out property <string> title: I18n.tr("选择直播分区");
+    in-out property <[string]> rows: [];
+    in-out property <int> selected: 0;
+}
+
 export global SuperChat {
+    callback close();
+    callback scroll-by(length);
     in-out property <bool> available: false;
     in-out property <bool> open: false;
     in-out property <[SuperChatRow]> rows: [];
@@ -200,102 +305,6 @@ export global SuperChat {
     in-out property <length> viewport-h: 0px;
 }
 
-// 应用设置
-export global Preferences {
-    in-out property <bool> danmaku-default: true;
-    in-out property <bool> record-history: true;
-    in-out property <bool> debug-log: false;
-    in-out property <bool> color-emoji: true;
-    in-out property <bool> pixel-optimize: false;
-    in-out property <string> scale-algorithm-name: "";
-    in-out property <string> translate-provider-name: "Google";
-    in-out property <string> voice-backend-name: "";
-    in-out property <string> voice-punctuation-name: "";
-    in-out property <bool> voice-add-spaces: false;
-    in-out property <string> cdn-name: "";
-    in-out property <string> cache-size: I18n.tr("统计中…");
-    in-out property <bool> cache-busy: false;
-    in-out property <int> danmaku-opacity: 90;
-    in-out property <MenuPosition> menu-position: MenuPosition.top;
-}
-
-// 详情
-export global Detail {
-    in-out property <length> title-shift: 0px;
-    in-out property <bool> loading: false;
-    in-out property <string> error: "";
-    in-out property <string> title: "";
-    in-out property <string> bvid: "";
-    in-out property <[string]> metrics: [];
-    in-out property <string> desc: "";
-    in-out property <string> owner: "";
-    in-out property <image> cover;
-    in-out property <bool> has-cover: false;
-    in-out property <length> scroll: 0px;
-    in-out property <length> thumb-h: 0px;
-    in-out property <length> thumb-y: 0px;
-    in-out property <length> content-h: 0px;
-    in-out property <length> viewport-h: 0px;
-    in-out property <length> title-width: 0px;
-    in-out property <length> title-text-width: 0px;
-}
-
-// 登录
-export global Login {
-    in-out property <image> qr;
-    in-out property <bool> has-qr: false;
-    in-out property <string> qr-status: "";
-}
-
-// 静态文案
-export global Meta {
-    in-out property <string> about-text: "";
-    in-out property <length> about-content-h: 0px;
-    // 页签每格约 53px（含图标），英文需要专门的短词，因此不走通用译文
-    in-out property <[string]> tab-names: I18n.lang == 0
-        ? ["推荐", "热门", "动态", "直播", "我的", "设置"]
-        : ["Home", "Hot", "Feed", "Live", "Me", "Prefs"];
-    // 页签统一标签宽度
-    in-out property <length> tab-label-max-width: 0px;
-    in-out property <string> version: "";
-    in-out property <length> about-scroll: 0px;
-}
-
-export global Collection {
-    in-out property <string> title;
-    in-out property <string> empty;
-    in-out property <bool> is-author: false;
-    in-out property <string> name: "";
-    in-out property <string> uid: "";
-    in-out property <string> level: "";
-    in-out property <string> followers: "";
-    in-out property <image> avatar;
-    in-out property <bool> has-avatar: false;
-    in-out property <bool> loading: false;
-    in-out property <string> error: "";
-}
-
-export global Menu {
-    in-out property <[string]> labels: [];
-}
-
-// 收藏夹列表
-export global Favorite {
-    in-out property <[FavoriteRow]> folders: [];
-    in-out property <int> selected: 0;
-    in-out property <bool> loading: false;
-    in-out property <string> error: "";
-}
-
-// 关注动态列表
-export global Following {
-    in-out property <[FollowingRow]> rows: [];
-    in-out property <int> selected: 0;
-    in-out property <bool> loading: false;
-    in-out property <string> error: "";
-}
-
-// 通用确认弹窗
 export global Confirm {
     in-out property <bool> open: false;
     in-out property <string> title: "";
@@ -305,7 +314,6 @@ export global Confirm {
     callback result(bool);
 }
 
-// CDN 线路选择面板
 export global Cdn {
     in-out property <bool> open: false;
     in-out property <bool> testing: false;
@@ -315,7 +323,6 @@ export global Cdn {
     in-out property <[Cmt]> rows: [];
 }
 
-// 分P选择面板
 export global Sections {
     in-out property <bool> open: false;
     in-out property <[Cmt]> rows: [];

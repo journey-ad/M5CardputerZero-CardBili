@@ -1,10 +1,11 @@
 import { EmojiFont, RichLayout } from "text.slint";
 import { Preferences } from "../../state.slint";
+import { Theme } from "../../theme.slint";
 
 export component RichText {
     in property <string> text;
     in property <string> font-family;
-    in property <length> font-size: 12px;
+    in property <length> font-size: Theme.size-md;
     in property <brush> color;
     in property <RichLayout> layout: EmojiFont.rich-layout(root.text, root.width, root.font-family, root.font-size, EmojiFont.layout-revision);
     min-width: 0px;

@@ -3,74 +3,77 @@ use slint::ComponentHandle as _;
 
 impl App {
     pub(in crate::app) fn frame_ready(&mut self, g: u64) {
-        if self.page != Page::Player {
+        if self.nav.page != Page::Player {
             return;
         }
-        let Some(player) = self.player.as_mut().filter(|player| player.gen == g) else {
+        let Some(player) = self.playback.player.as_mut().filter(|player| player.gen == g) else {
             return;
         };
         let Some((index, pixels)) = player.take_frame() else {
             return;
         };
-        if !player.paused || self.frames_in_seg == 0 {
-            if self.live.is_some() && self.live_recovery.attempts > 0 {
-                crate::diagnostics::write(format_args!("[直播] 重连恢复 gen={g}"));
-                self.live_recovery = super::LiveRecovery::default();
+        if !player.paused || self.playback.frames_in_seg == 0 {
+            if let Some(live) = self.playback.session.live_mut() {
+                if live.recovery.attempts > 0 {
+                    crate::diagnostics::write(format_args!("[直播] 重连恢复 gen={g}"));
+                    live.recovery = super::LiveRecovery::default();
+                }
             }
             player.frame_ready();
-            self.frames_in_seg = index;
-            if self.latest.as_ref().is_some_and(|(generation, _)| *generation == g) {
+            self.playback.frames_in_seg = index;
+            if self.playback.latest_frame.as_ref().is_some_and(|(generation, _)| *generation == g) {
                 player.discard_frame();
             }
-            self.latest = Some((g, pixels));
+            self.playback.latest_frame = Some((g, pixels));
         } else {
             player.discard_frame();
         }
     }
 
     pub(in crate::app) fn playback_ended(&mut self, g: u64) {
-        if self.live.is_some()
-            && self
-                .player
+        let is_live = self.playback.session.is_live();
+        if is_live
+            && self.playback.player
                 .as_ref()
                 .is_some_and(|p| p.gen == g && !p.finished)
         {
             self.recover_live(crate::i18n::tr("直播流已断开"));
             return;
         }
-        if self.player.as_ref().is_some_and(|p| p.gen == g)
-            && self.current_play.as_ref().is_some_and(|info| {
-                self.player.as_ref().unwrap().position(self.frames_in_seg) >= info.duration - 1.0
+        if self.playback.player.as_ref().is_some_and(|p| p.gen == g)
+            && self.playback.session.current_vod().is_some_and(|info| {
+                self.playback.player.as_ref().unwrap().position(self.playback.frames_in_seg) >= info.duration - 1.0
             })
         {
             self.report_history(true, true);
         }
-        if let Some(p) = self.player.as_mut() {
+        if let Some(p) = self.playback.player.as_mut() {
             if g == p.gen && !p.finished {
                 p.finished = true;
                 p.stop();
-                self.live_danmaku = None;
+                if let Some(live) = self.playback.session.live_mut() {
+                    live.danmaku_conn = None;
+                }
                 crate::diagnostics::write(format_args!(
                     "[播放] 已结束 gen={g} 位置={:.3}s 帧数={}",
-                    p.position(self.frames_in_seg),
-                    self.frames_in_seg
+                    p.position(self.playback.frames_in_seg),
+                    self.playback.frames_in_seg
                 ));
-                self.status = if self.frames_in_seg == 0 {
+                self.status.text = if self.playback.frames_in_seg == 0 {
                     crate::i18n::tr("播放失败，按播放键重试")
-                } else if self.live.is_some() {
+                } else if is_live {
                     crate::i18n::tr("直播已结束，按 ESC 返回")
                 } else {
                     crate::i18n::tr("播放结束，按 ESC 返回")
                 }
                 .into();
-                self.status_detail.clear();
+                self.status.detail.clear();
             }
         }
     }
 
     pub(in crate::app) fn playback_failed(&mut self, g: u64, error: String) {
-        let Some(player) = self
-            .player
+        let Some(player) = self.playback.player
             .as_mut()
             .filter(|player| player.gen == g && !player.finished)
         else {
@@ -78,10 +81,12 @@ impl App {
         };
         player.stop();
         player.finished = true;
-        self.live_danmaku = None;
-        self.status = error;
-        self.status_detail.clear();
-        self.toast(&self.status);
+        if let Some(live) = self.playback.session.live_mut() {
+            live.danmaku_conn = None;
+        }
+        self.status.text = error;
+        self.status.detail.clear();
+        self.toast(&self.status.text);
     }
 
     pub(in crate::app) fn play_ready(
@@ -89,14 +94,14 @@ impl App {
         request: u64,
         result: Result<model::PlayInfo, String>,
     ) {
-        if self.page != Page::Player || request != self.play_request {
+        if self.nav.page != Page::Player || request != self.playback.request {
             return;
         }
         match result {
             Ok(info) => {
-                let state = if let Some(mut previous) = self.player.take() {
-                    self.gen = self.gen.max(previous.gen);
-                    let position = previous.position(self.frames_in_seg);
+                let state = if let Some(mut previous) = self.playback.player.take() {
+                    self.playback.gen = self.playback.gen.max(previous.gen);
+                    let position = previous.position(self.playback.frames_in_seg);
                     let state = player::PlaybackState {
                         position: if position >= previous.duration - 1.0 {
                             0.0
@@ -111,42 +116,59 @@ impl App {
                     state
                 } else {
                     player::PlaybackState {
-                        position: std::mem::take(&mut self.play_start),
+                        position: std::mem::take(&mut self.playback.start_at),
                         ..Default::default()
                     }
                 };
-                self.gen += 1;
-                self.frames_in_seg = 0;
-                if let Some(engine) = self.danmaku.as_mut() {
+                self.playback.gen += 1;
+                self.playback.frames_in_seg = 0;
+                let mut previous_danmaku = self
+                    .playback
+                    .session.vod_mut()
+                    .and_then(|vod| vod.danmaku.take());
+                if let Some(engine) = previous_danmaku.as_mut() {
                     engine.clear_echoes();
                 }
-                self.player = Some(player::Player::start(
-                    &info,
-                    self.cookies.clone().unwrap_or_default(),
-                    self.gen,
+                let info_for_media = info.clone();
+                self.playback.enter_vod(info);
+                if let Some(vod) = self.playback.session.vod_mut() {
+                    vod.danmaku = previous_danmaku;
+                }
+                let info_ref = &info_for_media;
+                self.playback.player = Some(player::Player::start(
+                    info_ref,
+                    self.account.cookies.clone().unwrap_or_default(),
+                    self.playback.gen,
                     self.tx.clone(),
                     &self.settings,
                     state,
                 ));
-                tasks::start_danmaku(info.cid, self.cookies.clone(), self.gen, self.tx.clone());
-                self.setup_sections(info.bvid.clone(), info.cid, info.parts.clone());
-                tasks::playback::watching(
-                    info.bvid.clone(),
-                    info.cid,
-                    self.cookies.clone(),
-                    self.play_request,
+                tasks::start_danmaku(
+                    info_ref.cid,
+                    self.account.cookies.clone(),
+                    self.playback.gen,
                     self.tx.clone(),
                 );
-                self.load_media(&info);
-                self.current_play = Some(info);
+                let bvid = info_for_media.bvid.clone();
+                let cid = info_for_media.cid;
+                let parts = info_for_media.parts.clone();
+                self.setup_sections(bvid.clone(), cid, parts);
+                tasks::playback::watching(
+                    bvid,
+                    cid,
+                    self.account.cookies.clone(),
+                    self.playback.request,
+                    self.tx.clone(),
+                );
+                self.load_media(&info_for_media);
                 self.refresh_liked();
-                self.status = crate::i18n::tr("加载中…").into();
-                self.status_detail.clear();
+                self.status.text = crate::i18n::tr("加载中…").into();
+                self.status.detail.clear();
             }
             Err(error) => {
-                self.play_start = 0.0;
-                self.status = error;
-                self.status_detail.clear();
+                self.playback.start_at = 0.0;
+                self.status.text = error;
+                self.status.detail.clear();
             }
         }
     }
@@ -156,13 +178,13 @@ impl App {
         request: u64,
         result: Result<model::LiveInfo, crate::api::live::RoomError>,
     ) {
-        if self.page != Page::Player || request != self.play_request {
+        if self.nav.page != Page::Player || request != self.playback.request {
             return;
         }
         match result {
             Ok(info) => {
-                self.gen += 1;
-                self.frames_in_seg = 0;
+                self.playback.gen += 1;
+                self.playback.frames_in_seg = 0;
                 let g_player = self.ui.global::<crate::Player>();
                 g_player.set_ptitle(info.title.as_str().into());
                 g_player.set_watching(info.online.as_str().into());
@@ -177,54 +199,75 @@ impl App {
                     live: true,
                     ..Default::default()
                 };
-                self.player = Some(player::Player::start(
+                self.playback.player = Some(player::Player::start(
                     &play,
-                    self.cookies.clone().unwrap_or_default(),
-                    self.gen,
+                    self.account.cookies.clone().unwrap_or_default(),
+                    self.playback.gen,
                     self.tx.clone(),
                     &self.settings,
                     player::PlaybackState::default(),
                 ));
-                if self.live_danmaku.is_none() {
-                    self.live_danmaku = Some(crate::live_danmaku::Connection::start(
-                        info.room_id,
-                        self.cookies.clone(),
-                    ));
+                match &mut self.playback.session {
+                    super::PlaybackSession::Live(live) if live.info.room_id == info.room_id => {
+                        if live.danmaku_conn.is_none() {
+                            live.danmaku_conn = Some(crate::live_danmaku::Connection::start(
+                                info.room_id,
+                                self.account.cookies.clone(),
+                            ));
+                        }
+                        live.info = info;
+                    }
+                    _ => {
+                        let danmaku_conn = Some(crate::live_danmaku::Connection::start(
+                            info.room_id,
+                            self.account.cookies.clone(),
+                        ));
+                        self.playback.enter_live(info);
+                        if let Some(live) = self.playback.session.live_mut() {
+                            live.danmaku_conn = danmaku_conn;
+                        }
+                    }
                 }
-                self.status = crate::i18n::tr("加载中…").into();
-                self.status_detail.clear();
-                self.live = Some(info);
+                self.status.text = crate::i18n::tr("加载中…").into();
+                self.status.detail.clear();
             }
             Err(crate::api::live::RoomError::Request(error)) => {
                 crate::diagnostics::write(format_args!("[直播] 获取播放地址失败: {error}"));
                 self.recover_live(crate::i18n::tr("直播连接失败"));
             }
             Err(error) => {
-                self.live_recovery = super::LiveRecovery::default();
-                self.live_danmaku = None;
+                if let Some(live) = self.playback.session.live_mut() {
+                    live.recovery = super::LiveRecovery::default();
+                    live.danmaku_conn = None;
+                }
+                self.playback.has_frame = false;
+                self.playback.last_frame_image = None;
                 self.ui.global::<crate::Player>().set_has_frame(false);
-                self.status = error.to_string();
-                self.status_detail.clear();
+                self.status.text = error.to_string();
+                self.status.detail.clear();
             }
         }
     }
 
     pub(in crate::app) fn danmaku_loaded(&mut self, g: u64, mut eng: danmaku::Engine) {
-        if g != self.gen {
+        if g != self.playback.gen {
             return;
         }
-        if let Some(previous) = self.danmaku.take() {
+        let position = self.playback.player
+            .as_ref()
+            .map(|player| player.position(self.playback.frames_in_seg))
+            .unwrap_or(0.0);
+        let danmaku_enabled = self.playback.controls.danmaku_enabled;
+        let Some(vod) = self.playback.session.vod_mut() else {
+            return;
+        };
+        if let Some(previous) = vod.danmaku.take() {
             eng.retain_own(previous);
         }
-        self.danmaku_view.clear();
-        let position = self
-            .player
-            .as_ref()
-            .map(|player| player.position(self.frames_in_seg))
-            .unwrap_or(0.0);
-        if self.controls.danmaku_enabled {
-            self.danmaku_view.update(&eng, position);
+        self.playback.danmaku_view.clear();
+        if danmaku_enabled {
+            self.playback.danmaku_view.update(&eng, position);
         }
-        self.danmaku = Some(eng);
+        vod.danmaku = Some(eng);
     }
 }

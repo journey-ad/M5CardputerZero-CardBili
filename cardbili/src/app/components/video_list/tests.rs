@@ -43,9 +43,9 @@ fn first_page_refresh_keeps_unique_tail_and_matching_covers() {
     let mut items = vec![item("a"), item("b"), item("c"), item("d"), item("d")];
     let mut covers = vec![
         None,
-        Some(util::raw_to_image(1, 1, &[1, 2, 3])),
+        Some(image::raw_to_image(1, 1, &[1, 2, 3])),
         None,
-        Some(util::raw_to_image(2, 1, &[0; 6])),
+        Some(image::raw_to_image(2, 1, &[0; 6])),
         None,
     ];
     let mut size = 2;
@@ -112,7 +112,10 @@ fn tab_storage_indices_and_display_order_remain_distinct() {
     for index in 0..6 {
         assert_eq!(HomeTab::from_index(index).index(), index);
     }
-    assert_eq!(list_source(HomeTab::Mine, 3), Some(3));
-    assert_eq!(list_source(HomeTab::Mine, -1), None);
-    assert_eq!(list_source(HomeTab::Settings, -1), None);
+    assert_eq!(
+        list_source(HomeTab::Mine, Some(FeedSource::History)),
+        Some(FeedSource::History)
+    );
+    assert_eq!(list_source(HomeTab::Mine, None), None);
+    assert_eq!(list_source(HomeTab::Settings, None), None);
 }

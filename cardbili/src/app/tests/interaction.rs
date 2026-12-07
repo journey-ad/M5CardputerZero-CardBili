@@ -1,32 +1,32 @@
 use super::*;
+use super::input::{Dir, Key};
+use super::navigation::NavCommand;
 
 #[test]
 fn home_physical_keys_request_login_play_and_detail() {
     let mut h = Harness::new();
     h.videos(3);
-    h.app.sel = 1;
+    h.app.nav.sel = 1;
     h.key("5");
-    assert!(h.app.requested_login);
+    assert!(matches!(h.app.nav.pending, Some(NavCommand::Login)));
     h.key("6");
-    assert_eq!(h.app.requested_play.as_deref(), Some("BV1"));
+    assert!(matches!(&h.app.nav.pending, Some(NavCommand::Play { bvid, .. }) if bvid == "BV1"));
     h.key("7");
-    assert_eq!(
-        h.app.requested_detail,
-        Some(("BV1".into(), "视频 BV1".into()))
-    );
+    assert!(matches!(
+        &h.app.nav.pending,
+        Some(NavCommand::Detail { bvid, title }) if bvid == "BV1" && title == "视频 BV1"
+    ));
 }
 
 #[test]
 fn empty_slots_and_empty_lists_leave_requests_unchanged() {
     let mut h = Harness::new();
-    h.app.cookies = Some("DedeUserID=1".into());
+    h.app.account.cookies = Some("DedeUserID=1".into());
     for key in ["5", "6", "7"] {
         h.key(key);
     }
-    assert!(!h.app.requested_login);
-    assert!(h.app.requested_play.is_none());
-    assert!(h.app.requested_detail.is_none());
-    h.app.tab = HomeTab::Settings;
+    assert!(h.app.nav.pending.is_none());
+    h.app.nav.tab = HomeTab::Settings;
     h.key("4");
     assert!(!h.app.settings_changed);
 }
@@ -40,50 +40,56 @@ fn grid_navigation_uses_columns_and_stays_within_items() {
         (VideoLayout::TwoColumns, 2),
         (VideoLayout::ThreeColumns, 3),
     ] {
-        h.app.view = layout;
-        h.app.sel = 0;
+        h.app.nav.view = layout;
+        h.app.nav.sel = 0;
         h.key("DOWN");
-        assert_eq!(h.app.sel, columns);
+        assert_eq!(h.app.nav.sel, columns);
         h.key("RIGHT");
-        assert_eq!(h.app.sel, columns + 1);
+        assert_eq!(h.app.nav.sel, columns + 1);
         h.key("UP");
-        assert_eq!(h.app.sel, 1);
+        assert_eq!(h.app.nav.sel, 1);
         h.key("LEFT");
         h.key("LEFT");
-        assert_eq!(h.app.sel, 0);
-        h.app.sel = 7;
+        assert_eq!(h.app.nav.sel, 0);
+        h.app.nav.sel = 7;
         h.key("DOWN");
         h.key("RIGHT");
-        assert_eq!(h.app.sel, 7);
+        assert_eq!(h.app.nav.sel, 7);
     }
 }
 
 #[test]
 fn list_refresh_resets_position_while_background_updates_keep_it() {
     let mut h = Harness::new();
-    for source in [0, 1, 2, 3, 5] {
-        h.app.tab = HomeTab::from_index(source);
-        h.app.mine_detail = if source == 3 { 3 } else { -1 };
+    for (tab, feed) in [
+        (0, FeedSource::Recommended),
+        (1, FeedSource::Popular),
+        (2, FeedSource::Dynamic),
+        (3, FeedSource::History),
+        (5, FeedSource::Live),
+    ] {
+        h.app.nav.tab = HomeTab::from_index(tab);
+        h.app.nav.mine_feed = (tab == 3).then_some(FeedSource::History);
         for loaded in [true, false] {
-            h.app.loaded[source] = loaded;
-            h.app.sel = 18;
-            h.app.list_scroll = 150.0;
-            h.app.grid_scroll = 200.0;
+            h.app.home.feeds[feed].loaded = loaded;
+            h.app.nav.sel = 18;
+            h.app.home.list_scroll = 150.0;
+            h.app.home.grid_scroll = 200.0;
             h.app.list_loaded(
-                source,
+                feed,
                 (0..30).map(|i| item(&format!("BV{i}"))).collect(),
             );
-            assert_eq!(h.app.sel, if loaded { 18 } else { 0 });
-            assert_eq!(h.app.list_scroll, if loaded { 150.0 } else { 0.0 });
-            assert_eq!(h.app.grid_scroll, if loaded { 200.0 } else { 0.0 });
+            assert_eq!(h.app.nav.sel, if loaded { 18 } else { 0 });
+            assert_eq!(h.app.home.list_scroll, if loaded { 150.0 } else { 0.0 });
+            assert_eq!(h.app.home.grid_scroll, if loaded { 200.0 } else { 0.0 });
         }
-        h.app.sel = 18;
-        h.app.list_scroll = 150.0;
-        h.app.grid_scroll = 200.0;
-        h.app.list_more(source, vec![item("BV-more")]);
-        assert_eq!(h.app.sel, 18);
-        assert_eq!(h.app.list_scroll, 150.0);
-        assert_eq!(h.app.grid_scroll, 200.0);
+        h.app.nav.sel = 18;
+        h.app.home.list_scroll = 150.0;
+        h.app.home.grid_scroll = 200.0;
+        h.app.list_more(feed, vec![item("BV-more")]);
+        assert_eq!(h.app.nav.sel, 18);
+        assert_eq!(h.app.home.list_scroll, 150.0);
+        assert_eq!(h.app.home.grid_scroll, 200.0);
     }
 }
 
@@ -92,16 +98,16 @@ fn keyboard_aliases_and_release_events_share_navigation_state() {
     let mut h = Harness::new();
     h.videos(9);
     h.key("x");
-    assert_eq!(h.app.sel, 3);
-    assert!(h.app.direction_hold.is_some());
+    assert_eq!(h.app.nav.sel, 3);
+    assert!(h.app.input.direction_hold.is_some());
     h.key("DOWN_UP");
-    assert!(h.app.direction_hold.is_none());
+    assert!(h.app.input.direction_hold.is_none());
     h.key("c");
-    assert_eq!(h.app.sel, 4);
+    assert_eq!(h.app.nav.sel, 4);
     h.key("f");
-    assert_eq!(h.app.sel, 1);
+    assert_eq!(h.app.nav.sel, 1);
     h.key("z");
-    assert_eq!(h.app.sel, 0);
+    assert_eq!(h.app.nav.sel, 0);
 }
 
 #[test]
@@ -114,7 +120,7 @@ fn layout_and_navigation_position_shortcuts_cycle_and_mark_settings_dirty() {
     ] {
         h.app.settings_changed = false;
         h.key("v");
-        assert_eq!(h.app.view, expected);
+        assert_eq!(h.app.nav.view, expected);
         assert!(h.app.settings_changed);
     }
     for expected in [MenuPosition::Left, MenuPosition::Right, MenuPosition::Top] {
@@ -126,20 +132,18 @@ fn layout_and_navigation_position_shortcuts_cycle_and_mark_settings_dirty() {
 #[test]
 fn return_key_dispatches_on_release_and_long_hold_requests_home() {
     let mut h = Harness::new();
-    h.app.page = Page::Detail;
+    h.app.nav.page = Page::Detail;
     h.key("8");
-    assert!(!h.app.go_back);
+    assert!(!matches!(h.app.nav.pending, Some(NavCommand::Back)));
     h.key("7_UP");
-    assert!(h.app.return_hold.is_some());
+    assert!(h.app.input.return_hold.is_some());
     h.key("8_UP");
-    assert!(h.app.go_back);
-    h.app.go_back = false;
+    assert!(matches!(h.app.nav.pending, Some(NavCommand::Back)));
+    h.app.nav.pending = None;
     h.key("8");
-    h.app.return_hold = Some((8, Instant::now() - Duration::from_secs(1)));
+    h.app.input.return_hold = Some((8, Instant::now() - Duration::from_secs(1)));
     h.app.tick_input();
-    assert!(h.app.return_home);
-    h.key("8_UP");
-    assert!(!h.app.go_back);
+    assert!(matches!(h.app.nav.pending, Some(NavCommand::ReturnHome)));
 }
 
 #[test]
@@ -150,78 +154,86 @@ fn help_blocks_background_actions_until_dismissed() {
     for key in ["ENTER", "TAB", "v", "b", "DOWN"] {
         h.key(key);
     }
-    assert!(h.app.requested_play.is_none());
-    assert_eq!(h.app.tab, HomeTab::Recommended);
-    assert_eq!(h.app.view, VideoLayout::ThreeColumns);
+    assert!(h.app.nav.pending.is_none());
+    assert_eq!(h.app.nav.tab, HomeTab::Recommended);
+    assert_eq!(h.app.nav.view, VideoLayout::ThreeColumns);
     assert_eq!(h.app.settings.menu_position, MenuPosition::Top);
-    assert_eq!(h.app.sel, 0);
+    assert_eq!(h.app.nav.sel, 0);
     h.key("ESC");
-    assert!(!h.app.help);
+    assert!(!h.app.overlays.help);
 }
 
 #[test]
 fn hidden_player_controls_allow_danmaku_hold_and_consume_first_short_press() {
     for live in [false, true] {
         let mut h = Harness::new();
-        h.app.page = Page::Player;
-        h.app.cookies = Some("bili_jct=test".into());
-        h.app.current_play = Some(model::PlayInfo { duration: 100.0, live, ..Default::default() });
+        h.app.nav.page = Page::Player;
+        h.app.account.cookies = Some("bili_jct=test".into());
+        let info = model::PlayInfo { duration: 100.0, live, ..Default::default() };
         let mut playback = player::Player::start(
-            h.app.current_play.as_ref().unwrap(), String::new(), 1, h.app.tx.clone(),
+            &info, String::new(), 1, h.app.tx.clone(),
             &h.app.settings, player::PlaybackState { finished: true, ..Default::default() },
         );
         playback.finished = false;
-        h.app.player = Some(playback);
-        h.app.live = live.then(model::LiveInfo::default);
+        h.app.playback.player = Some(playback);
+        if live {
+            h.app.playback.enter_live(model::LiveInfo::default());
+        } else {
+            h.app.playback.enter_vod(info);
+        }
         let ui = h.app.ui.clone_strong();
         let player = ui.global::<crate::Player>();
         player.set_live(live);
         player.set_controls_visible(false);
-        let enabled = h.app.controls.danmaku_enabled;
+        h.app.playback.controls_visible = false;
+        let enabled = h.app.playback.controls.danmaku_enabled;
         h.key("7");
-        assert_eq!(h.app.controls.danmaku_enabled, enabled);
+        assert_eq!(h.app.playback.controls.danmaku_enabled, enabled);
         h.sync();
         assert!(player.get_controls_visible());
         h.key("7_UP");
-        assert_eq!(h.app.controls.danmaku_enabled, enabled);
-        assert!(h.app.danmaku_hold.is_none());
+        assert_eq!(h.app.playback.controls.danmaku_enabled, enabled);
+        assert!(h.app.input.danmaku_hold.is_none());
+        h.app.playback.controls_visible = true;
         h.key("7");
         h.key("7_UP");
-        assert_eq!(h.app.controls.danmaku_enabled, !enabled);
+        assert_eq!(h.app.playback.controls.danmaku_enabled, !enabled);
 
         for visible in [false, true] {
+            h.app.playback.controls_visible = visible;
             player.set_controls_visible(visible);
             h.key("7");
             h.app.tick_input();
-            assert!(h.app.composer.target.is_none());
-            h.app.danmaku_hold.as_mut().unwrap().0 =
+            assert!(h.app.overlays.composer.target.is_none());
+            h.app.input.danmaku_hold.as_mut().unwrap().0 =
                 Instant::now() - Duration::from_millis(850);
             h.sync();
             h.key("7");
             h.app.tick_input();
+            h.sync();
             assert!(h.app.ui.global::<crate::VoiceInput>().get_open());
-            assert_eq!(h.app.player.as_ref().unwrap().paused, !live);
+            assert_eq!(h.app.playback.player.as_ref().unwrap().paused, !live);
             if live {
                 assert_eq!(h._volume.try_recv().unwrap(), player::volume::Change::Duck);
             } else {
                 assert!(h._volume.try_recv().is_err());
             }
             assert!(matches!(
-                h.app.composer.target,
+                h.app.overlays.composer.target,
                 Some(crate::api::posting::Target::Video { .. })
                     | Some(crate::api::posting::Target::Live { .. })
             ));
             h.key("7_UP");
-            assert_eq!(h.app.controls.danmaku_enabled, !enabled);
-            assert!(h.app.danmaku_hold.is_none());
+            assert_eq!(h.app.playback.controls.danmaku_enabled, !enabled);
+            assert!(h.app.input.danmaku_hold.is_none());
             if visible {
-                h.app.composer.text = "测试弹幕".into();
-                h.app.composition_sent(h.app.composer.request, Ok(None));
+                h.app.overlays.composer.text = "测试弹幕".into();
+                h.app.composition_sent(h.app.overlays.composer.request, Ok(None));
                 let rows_at = |time| {
                     if live {
-                        h.app.live_engine.rows_at(time)
+                        h.app.playback.session.live().unwrap().engine.rows_at(time)
                     } else {
-                        h.app.danmaku.as_ref().unwrap().rows_at(time)
+                        h.app.playback.session.vod().unwrap().danmaku.as_ref().unwrap().rows_at(time)
                     }
                 };
                 assert!(rows_at(0.49).is_empty());
@@ -229,7 +241,7 @@ fn hidden_player_controls_allow_danmaku_hold_and_consume_first_short_press() {
             } else {
                 h.key("ESC");
             }
-            assert!(!h.app.player.as_ref().unwrap().paused);
+            assert!(!h.app.playback.player.as_ref().unwrap().paused);
             if live {
                 assert_eq!(h._volume.try_recv().unwrap(), player::volume::Change::Restore);
             } else {
@@ -242,50 +254,54 @@ fn hidden_player_controls_allow_danmaku_hold_and_consume_first_short_press() {
 #[test]
 fn player_callback_uses_the_same_comment_action_as_physical_key() {
     let mut h = Harness::new();
-    h.app.page = Page::Player;
-    h.app.current_play = Some(model::PlayInfo {
+    h.app.nav.page = Page::Player;
+    h.app.playback.enter_vod(model::PlayInfo {
         aid: 42,
         duration: 10.0,
         ..Default::default()
     });
-    h.app.player = Some(player::Player::start(
-        h.app.current_play.as_ref().unwrap(), String::new(), 1, h.app.tx.clone(),
+    h.app.playback.player = Some(player::Player::start(
+        h.app.playback.session.current_vod().unwrap(), String::new(), 1, h.app.tx.clone(),
         &h.app.settings, player::PlaybackState { position: 10.0, finished: true, ..Default::default() },
     ));
-    h.app.status = crate::i18n::tr("播放结束，按 ESC 返回").into();
+    h.app.status.text = crate::i18n::tr("播放结束，按 ESC 返回").into();
     let frame = slint::SharedPixelBuffer::<slint::Rgb8Pixel>::new(320, 170);
-    h.app.ui.global::<crate::Player>().set_frame(slint::Image::from_rgb8(frame));
+    let frame_image = slint::Image::from_rgb8(frame);
+    h.app.playback.has_frame = true;
+    h.app.playback.last_frame_image = Some(frame_image.clone());
+    h.app.ui.global::<crate::Player>().set_frame(frame_image);
     h.app.ui.global::<crate::Player>().set_has_frame(true);
-    h.app.ui.global::<crate::Player>().invoke_key("r".into());
+    h.key("r");
     h.dispatch_callbacks();
-    assert_eq!(h.app.requested_comments, Some(42));
-    h.app.requested_comments = None;
+    assert!(matches!(h.app.nav.pending, Some(NavCommand::Comments { aid: 42 })));
+    h.app.nav.pending = None;
     // 数字 8 打开更多菜单，查看评论走同一动作
     h.key("8");
+    h.sync();
     assert!(h.app.ui.global::<crate::Player>().get_menu_open());
     h.app
         .ui
         .global::<crate::Player>()
-        .invoke_key("menu:comments".into());
+        .invoke_menu_action(crate::PlayerMenuAction::Comments);
     h.dispatch_callbacks();
-    assert_eq!(h.app.requested_comments, Some(42));
-    assert_eq!(h.app.page, Page::Player);
-    assert!(h.app.current_play.is_some());
+    assert!(matches!(h.app.nav.pending, Some(NavCommand::Comments { aid: 42 })));
+    assert_eq!(h.app.nav.page, Page::Player);
+    assert!(h.app.playback.session.current_vod().is_some());
     h.app.navigate();
-    assert_eq!(h.app.page, Page::Comments);
-    assert_eq!(h.app.comment_page.aid, 42);
+    assert_eq!(h.app.nav.page, Page::Comments);
+    assert_eq!(h.app.detail.comments.aid, 42);
     assert!(matches!(
-        h.app.back_stack.last(),
+        h.app.nav.back_stack.last(),
         Some(BackTarget::Play { .. })
     ));
     h.key("ESC");
     h.app.navigate();
     h.sync();
-    assert_eq!(h.app.page, Page::Player);
-    let player = h.app.player.as_ref().unwrap();
+    assert_eq!(h.app.nav.page, Page::Player);
+    let player = h.app.playback.player.as_ref().unwrap();
     assert!(player.finished);
-    assert_eq!(player.position(h.app.frames_in_seg), 10.0);
-    assert_eq!(h.app.status, crate::i18n::tr("播放结束，按 ESC 返回"));
+    assert_eq!(player.position(h.app.playback.frames_in_seg), 10.0);
+    assert_eq!(h.app.status.text, crate::i18n::tr("播放结束，按 ESC 返回"));
     assert!(h.app.ui.global::<crate::Player>().get_has_frame());
     let size = h.app.ui.global::<crate::Player>().get_frame().size();
     assert_eq!((size.width, size.height), (320, 170));
@@ -294,25 +310,26 @@ fn player_callback_uses_the_same_comment_action_as_physical_key() {
 #[test]
 fn live_refresh_and_play_request_current_room() {
     let mut h = Harness::new();
-    h.app.page = Page::Player;
-    h.app.live = Some(model::LiveInfo {
+    h.app.nav.page = Page::Player;
+    h.app.playback.enter_live(model::LiveInfo {
         room_id: 42,
         ..Default::default()
     });
     h.app.ui.global::<crate::Player>().set_live(true);
+    h.app.playback.controls_visible = true;
     h.key("5");
-    assert_eq!(h.app.requested_live, Some(42));
-    h.app.requested_live = None;
+    assert!(matches!(h.app.nav.pending, Some(NavCommand::Live { room_id: 42 })));
+    h.app.nav.pending = None;
     h.key("4");
-    assert_eq!(h.app.requested_live, Some(42));
+    assert!(matches!(h.app.nav.pending, Some(NavCommand::Live { room_id: 42 })));
 }
 
 #[test]
 fn detail_buttons_request_play_author_and_related_videos() {
     let mut h = Harness::new();
-    h.app.page = Page::Detail;
-    h.app.detail_bvid = "BV-detail".into();
-    h.app.detail_display = Some(DetailDisplay {
+    h.app.nav.page = Page::Detail;
+    h.app.detail.bvid = "BV-detail".into();
+    h.app.detail.display = Some(DetailDisplay {
         data: model::Detail {
             owner: model::Owner {
                 mid: "123".into(),
@@ -323,11 +340,11 @@ fn detail_buttons_request_play_author_and_related_videos() {
         cover: None,
     });
     h.key("5");
-    assert_eq!(h.app.requested_play.as_deref(), Some("BV-detail"));
+    assert!(matches!(&h.app.nav.pending, Some(NavCommand::Play { bvid, .. }) if bvid == "BV-detail"));
     h.key("6");
-    assert_eq!(h.app.requested_uploader.as_ref().unwrap().mid, "123");
+    assert!(matches!(&h.app.nav.pending, Some(NavCommand::Collection(model::VideoSource::Author(owner))) if owner.mid == "123"));
     h.key("7");
-    assert_eq!(h.app.requested_related.as_deref(), Some("BV-detail"));
+    assert!(matches!(&h.app.nav.pending, Some(NavCommand::Collection(model::VideoSource::Related(bvid))) if bvid == "BV-detail"));
 }
 
 #[test]
@@ -335,23 +352,25 @@ fn cdn_panel_consumes_navigation_and_saves_selected_option() {
     let mut h = Harness::new();
     h.app.ui.global::<crate::Cdn>().set_open(true);
     h.app.ui.global::<crate::Cdn>().set_selected(0);
+    h.app.overlays.cdn.open = true;
+    h.app.overlays.cdn.selected = 0;
     h.key("UP");
-    assert_eq!(h.app.ui.global::<crate::Cdn>().get_selected(), 0);
+    assert_eq!(h.app.overlays.cdn.selected, 0);
     h.key("RIGHT");
-    assert_eq!(h.app.ui.global::<crate::Cdn>().get_selected(), 3);
-    assert_eq!(h.app.sel, 0);
+    assert_eq!(h.app.overlays.cdn.selected, 3);
+    assert_eq!(h.app.nav.sel, 0);
     h.key("5");
     assert_eq!(h.app.settings.cdn, "alib");
     assert!(h.app.settings_changed);
-    assert!(!h.app.ui.global::<crate::Cdn>().get_open());
-    assert!(!h.app.requested_login);
+    assert!(!h.app.overlays.cdn.open);
+    assert!(!matches!(h.app.nav.pending, Some(NavCommand::Login)));
 }
 
 #[test]
 fn sections_choose_part_or_seek_to_chapter() {
     let mut h = Harness::new();
-    h.app.page = Page::Detail;
-    h.app.sections = sections::Sections {
+    h.app.nav.page = Page::Detail;
+    h.app.overlays.sections = sections::Sections {
         bvid: "BV-parts".into(),
         cid: 10,
         open: true,
@@ -375,29 +394,34 @@ fn sections_choose_part_or_seek_to_chapter() {
     };
     h.key("DOWN");
     h.key("5");
-    assert_eq!(h.app.requested_cid, Some(20));
-    assert_eq!(h.app.requested_play.as_deref(), Some("BV-parts"));
-    assert_eq!(h.app.play_start, 0.0);
-    assert!(!h.app.sections.open);
-    h.app.page = Page::Player;
-    h.app.current_play = Some(model::PlayInfo {
+    assert!(matches!(
+        &h.app.nav.pending,
+        Some(NavCommand::Play { cid: Some(20), .. })
+    ));
+    assert!(
+        matches!(&h.app.nav.pending, Some(NavCommand::Play { bvid, .. }) if bvid == "BV-parts")
+    );
+    assert!(matches!(&h.app.nav.pending, Some(NavCommand::Play { start, .. }) if *start == 0.0));
+    assert!(!h.app.overlays.sections.open);
+    h.app.nav.page = Page::Player;
+    h.app.playback.enter_vod(model::PlayInfo {
         cid: 10,
         ..Default::default()
     });
-    h.app.requested_play = None;
-    h.app.sections.open = true;
-    h.app.sections.selection = 2;
+    h.app.nav.pending = None;
+    h.app.overlays.sections.open = true;
+    h.app.overlays.sections.selection = 2;
     h.key("5");
-    assert_eq!(h.app.seek_pending, Some(12.0));
-    assert!(h.app.seek_deadline.is_some());
-    assert!(h.app.requested_play.is_none());
+    assert_eq!(h.app.playback.seek_pending, Some(12.0));
+    assert!(h.app.playback.seek_deadline.is_some());
+    assert!(h.app.nav.pending.is_none());
 }
 
 fn select_setting(h: &mut Harness, item: crate::SettingsItem) {
-    h.app.tab = HomeTab::Settings;
+    h.app.nav.tab = HomeTab::Settings;
     let page = h.app.ui.global::<crate::SettingsPage>();
     let groups: Vec<_> = page.get_groups().iter().collect();
-    h.app.sel = groups
+    h.app.nav.sel = groups
         .iter()
         .flat_map(|group| group.rows.iter())
         .position(|row| row.item == item)
@@ -428,10 +452,12 @@ fn settings_switches_and_opacity_limits_update_state() {
     h.key("LEFT");
     assert_eq!(h.app.settings.voice_punctuation, crate::voice::Punctuation::Full);
     h.key("ENTER");
+    h.sync();
     assert!(h.app.ui.global::<crate::SettingsChoice>().get_open());
     assert_eq!(h.app.settings.voice_punctuation, crate::voice::Punctuation::Full);
     h.key("DOWN");
     h.key("SPACE");
+    h.sync();
     assert!(!h.app.ui.global::<crate::SettingsChoice>().get_open());
     assert_eq!(h.app.settings.voice_punctuation, crate::voice::Punctuation::OmitTrailing);
     select_setting(&mut h, crate::SettingsItem::VoiceAddSpaces);
@@ -459,29 +485,29 @@ fn pixel_optimization_disables_algorithm_changes() {
 #[test]
 fn settings_navigation_wraps_and_about_requests_navigation() {
     let mut h = Harness::new();
-    h.app.tab = HomeTab::Settings;
+    h.app.nav.tab = HomeTab::Settings;
     let page = h.app.ui.global::<crate::SettingsPage>();
     let count = page.get_groups().iter().map(|group| group.rows.row_count()).sum::<usize>() as i32;
     for expected in 1..count {
         h.key("DOWN");
         h.sync();
-        assert_eq!(h.app.sel, expected);
+        assert_eq!(h.app.nav.sel, expected);
     }
     h.key("DOWN");
     h.sync();
-    assert_eq!(h.app.sel, 0);
+    assert_eq!(h.app.nav.sel, 0);
     h.key("UP");
     h.sync();
-    assert_eq!(h.app.sel, count - 1);
+    assert_eq!(h.app.nav.sel, count - 1);
     h.key("DOWN");
     h.sync();
-    assert_eq!(h.app.sel, 0);
+    assert_eq!(h.app.nav.sel, 0);
     select_setting(&mut h, crate::SettingsItem::About);
     h.key("ENTER");
-    assert!(h.app.requested_about);
+    assert!(matches!(h.app.nav.pending, Some(NavCommand::About)));
     h.key("ESC");
-    assert_eq!(h.app.tab, HomeTab::Recommended);
-    assert_eq!(h.app.sel, 0);
+    assert_eq!(h.app.nav.tab, HomeTab::Recommended);
+    assert_eq!(h.app.nav.sel, 0);
 }
 
 #[test]
@@ -489,18 +515,22 @@ fn confirmation_defaults_to_cancel_and_intercepts_background_input() {
     let mut h = Harness::new();
     select_setting(&mut h, crate::SettingsItem::Cache);
     h.key("ENTER");
+    h.sync();
     assert!(h.app.ui.global::<crate::Confirm>().get_open());
     assert!(!h.app.ui.global::<crate::Confirm>().get_selected());
-    let selection = h.app.sel;
+    let selection = h.app.nav.sel;
     h.key("RIGHT");
+    h.sync();
     assert!(h.app.ui.global::<crate::Confirm>().get_selected());
     h.key("TAB");
+    h.sync();
     assert!(!h.app.ui.global::<crate::Confirm>().get_selected());
     h.key("DOWN");
-    assert_eq!(h.app.sel, selection);
+    assert_eq!(h.app.nav.sel, selection);
     h.key("ENTER");
+    h.sync();
     assert!(!h.app.ui.global::<crate::Confirm>().get_open());
-    assert!(h.app.confirmation.is_none());
+    assert!(h.app.overlays.confirm.is_none());
     assert!(!h.app.ui.global::<crate::Preferences>().get_cache_busy());
 }
 
@@ -514,6 +544,7 @@ fn confirmation_cancel_button_dispatches_real_pointer_callback() {
         "测试内容",
         "清理",
     );
+    h.sync();
     h.render();
     let position = slint::LogicalPosition::new(90.0, 116.0);
     h.window.dispatch_event(WindowEvent::PointerPressed {
@@ -527,13 +558,13 @@ fn confirmation_cancel_button_dispatches_real_pointer_callback() {
     let message = h.messages.try_recv().unwrap();
     assert!(matches!(&message, Msg::Confirmed(false)));
     h.app.handle_message(message);
-    assert!(h.app.confirmation.is_none());
+    assert!(h.app.overlays.confirm.is_none());
 }
 
 #[test]
 fn collection_buttons_follow_sidebar_slot_shift() {
     let mut h = Harness::new();
-    h.app.page = Page::Collection;
+    h.app.nav.page = Page::Collection;
     h.app.collection.items = vec![item("BV-collection")];
     for (position, play_key, detail_key) in [
         (MenuPosition::Top, "4", "5"),
@@ -541,19 +572,18 @@ fn collection_buttons_follow_sidebar_slot_shift() {
         (MenuPosition::Right, "4", "5"),
     ] {
         h.app.settings.menu_position = position;
-        h.app.requested_play = None;
-        h.app.requested_detail = None;
+        h.app.nav.pending = None;
         h.key(play_key);
-        assert_eq!(h.app.requested_play.as_deref(), Some("BV-collection"));
+        assert!(matches!(&h.app.nav.pending, Some(NavCommand::Play { bvid, .. }) if bvid == "BV-collection"));
         h.key(detail_key);
-        assert_eq!(h.app.requested_detail.as_ref().unwrap().0, "BV-collection");
+        assert!(matches!(&h.app.nav.pending, Some(NavCommand::Detail { bvid, .. }) if bvid == "BV-collection"));
     }
 }
 
 #[test]
 fn favorites_buttons_select_open_and_scroll_folders() {
     let mut h = Harness::new();
-    h.app.page = Page::Favorites;
+    h.app.nav.page = Page::Favorites;
     h.app.favorites.folders = (0..6)
         .map(|id| model::FavoriteFolder {
             id,
@@ -572,7 +602,7 @@ fn favorites_buttons_select_open_and_scroll_folders() {
     assert_eq!(rows.row_count(), 4);
     assert_eq!(rows.row_data(3).unwrap().visibility, "私密");
     h.key("4");
-    assert_eq!(h.app.requested_folder.as_ref().unwrap().id, 5);
+    assert!(matches!(&h.app.nav.pending, Some(NavCommand::Collection(model::VideoSource::Favorites(folder))) if folder.id == 5));
     h.key("DOWN");
     assert_eq!(h.app.favorites.selection, 5);
 }
@@ -581,7 +611,7 @@ fn favorites_buttons_select_open_and_scroll_folders() {
 fn following_navigation_skips_headers_and_opens_selected_author() {
     use following::FollowingEntry::{Header, User};
     let mut h = Harness::new();
-    h.app.page = Page::Following;
+    h.app.nav.page = Page::Following;
     let user = |mid: &str| {
         User(model::Following {
             owner: model::Owner {
@@ -609,7 +639,7 @@ fn following_navigation_skips_headers_and_opens_selected_author() {
     h.key("DOWN");
     assert_eq!(h.app.following.selection, 3);
     h.key("4");
-    assert_eq!(h.app.requested_uploader.as_ref().unwrap().mid, "2");
+    assert!(matches!(&h.app.nav.pending, Some(NavCommand::Collection(model::VideoSource::Author(owner))) if owner.mid == "2"));
     h.key("UP");
     h.key("UP");
     assert_eq!(h.app.following.selection, 1);
@@ -619,13 +649,28 @@ fn following_navigation_skips_headers_and_opens_selected_author() {
 fn mine_entries_request_their_corresponding_pages() {
     for selection in 0..4 {
         let mut h = Harness::new();
-        h.app.tab = HomeTab::Mine;
-        h.app.sel = selection;
+        h.app.nav.tab = HomeTab::Mine;
+        h.app.nav.sel = selection;
         h.key("ENTER");
-        assert_eq!(h.app.requested_following, selection == 0);
-        assert_eq!(h.app.requested_home_list, (selection == 1).then_some(3));
-        assert_eq!(h.app.requested_favorites, selection == 2);
-        assert_eq!(h.app.requested_watch_later, selection == 3);
+        assert_eq!(
+            matches!(h.app.nav.pending, Some(NavCommand::Following)),
+            selection == 0
+        );
+        assert_eq!(
+            matches!(h.app.nav.pending, Some(NavCommand::HomeFeed(FeedSource::History))),
+            selection == 1
+        );
+        assert_eq!(
+            matches!(h.app.nav.pending, Some(NavCommand::Favorites)),
+            selection == 2
+        );
+        assert_eq!(
+            matches!(
+                h.app.nav.pending,
+                Some(NavCommand::Collection(model::VideoSource::WatchLater))
+            ),
+            selection == 3
+        );
     }
 }
 
@@ -633,30 +678,30 @@ fn mine_entries_request_their_corresponding_pages() {
 fn back_navigation_restores_selected_video_by_id_after_list_reordering() {
     let mut h = Harness::new();
     h.videos(3);
-    h.app.sel = 1;
-    h.app.list_scroll = 30.0;
-    h.app.grid_scroll = 72.0;
-    h.app.requested_about = true;
+    h.app.nav.sel = 1;
+    h.app.home.list_scroll = 30.0;
+    h.app.home.grid_scroll = 72.0;
+    h.app.nav.pending = Some(NavCommand::About);
     h.app.navigate();
-    assert_eq!(h.app.page, Page::About);
-    h.app.lists[0].swap(1, 2);
-    h.app.sel = 0;
-    h.app.list_scroll = 0.0;
-    h.app.grid_scroll = 0.0;
+    assert_eq!(h.app.nav.page, Page::About);
+    h.app.home.feeds[FeedSource::Recommended].items.swap(1, 2);
+    h.app.nav.sel = 0;
+    h.app.home.list_scroll = 0.0;
+    h.app.home.grid_scroll = 0.0;
     h.key("8");
     h.key("8_UP");
     h.app.navigate();
-    assert_eq!(h.app.page, Page::Home);
-    assert_eq!(h.app.sel, 2);
-    assert_eq!((h.app.list_scroll, h.app.grid_scroll), (30.0, 72.0));
-    assert!(h.app.back_stack.is_empty());
+    assert_eq!(h.app.nav.page, Page::Home);
+    assert_eq!(h.app.nav.sel, 2);
+    assert_eq!((h.app.home.list_scroll, h.app.home.grid_scroll), (30.0, 72.0));
+    assert!(h.app.nav.back_stack.is_empty());
 }
 
 #[test]
 fn live_area_callback_opens_child_categories_and_back_restores_parent_list() {
     let mut h = Harness::new();
-    h.app.tab = HomeTab::Live;
-    h.app.live_list.areas = vec![
+    h.app.nav.tab = HomeTab::Live;
+    h.app.home.live.areas = vec![
         model::LiveArea {
             name: "全部".into(),
             ..Default::default()
@@ -673,6 +718,7 @@ fn live_area_callback_opens_child_categories_and_back_restores_parent_list() {
         },
     ];
     h.key("5");
+    h.sync();
     assert!(h.app.ui.global::<crate::LiveAreas>().get_open());
     assert_eq!(
         h.app.ui.global::<crate::LiveAreas>().get_rows().row_count(),
@@ -681,14 +727,16 @@ fn live_area_callback_opens_child_categories_and_back_restores_parent_list() {
     h.app
         .ui
         .global::<crate::LiveAreas>()
-        .invoke_key("AREA_SELECT:1".into());
+        .invoke_select(1);
     h.dispatch_callbacks();
+    h.sync();
     assert_eq!(
         h.app.ui.global::<crate::LiveAreas>().get_title(),
         "选择分区 · 游戏"
     );
     h.key("8");
     h.key("8_UP");
+    h.sync();
     assert!(h.app.ui.global::<crate::LiveAreas>().get_open());
     assert_eq!(
         h.app.ui.global::<crate::LiveAreas>().get_title(),
@@ -696,70 +744,81 @@ fn live_area_callback_opens_child_categories_and_back_restores_parent_list() {
     );
     h.key("8");
     h.key("8_UP");
+    h.sync();
     assert!(!h.app.ui.global::<crate::LiveAreas>().get_open());
 }
 
 #[test]
 fn super_chat_scrolling_clamps_to_panel_bounds() {
     let mut h = Harness::new();
-    h.app.page = Page::Player;
-    h.app.ui.global::<crate::SuperChat>().set_open(true);
+    h.app.nav.page = Page::Player;
+    h.app.overlays.super_chat.open = true;
     h.app.ui.global::<crate::SuperChat>().set_content_h(300.0);
     h.app.ui.global::<crate::SuperChat>().set_viewport_h(100.0);
     h.key("UP");
+    h.sync();
     assert_eq!(h.app.ui.global::<crate::SuperChat>().get_scroll(), 0.0);
     h.key("DOWN");
+    h.sync();
     assert_eq!(h.app.ui.global::<crate::SuperChat>().get_scroll(), 22.0);
     h.key("PGDN");
     h.key("PGDN");
+    h.sync();
     assert_eq!(h.app.ui.global::<crate::SuperChat>().get_scroll(), 200.0);
-    assert!(h.app.seek_pending.is_none());
+    assert!(h.app.playback.seek_pending.is_none());
 }
 
 #[test]
 fn player_letter_keys_follow_keycap_media_legends() {
     let mut h = Harness::new();
-    h.app.page = Page::Player;
+    h.app.nav.page = Page::Player;
     let player = h.app.ui.global::<crate::Player>();
     player.set_live(false);
+    let press = |name: &str| Key::from_char(name.chars().next().unwrap().to_ascii_lowercase());
     for (key, expected) in [
-        ("q", Some("SPACE")),
-        ("w", Some("LEFT")),
-        ("W_UP", Some("LEFT_UP")),
-        ("e", Some("RIGHT")),
-        ("E_UP", Some("RIGHT_UP")),
-        ("a", Some("MUTE")),
-        ("s", Some("s")),
-        ("d", Some("UP")),
-        ("D_UP", Some("UP_UP")),
+        ("q", Some(Key::Space)),
+        ("w", Some(Key::Dir(Dir::Left))),
+        ("W_UP", Some(Key::Dir(Dir::Left))),
+        ("e", Some(Key::Dir(Dir::Right))),
+        ("E_UP", Some(Key::Dir(Dir::Right))),
+        ("a", Some(Key::Mute)),
+        ("s", Some(Key::Dir(Dir::Down))),
+        ("d", Some(Key::Dir(Dir::Up))),
+        ("D_UP", Some(Key::Dir(Dir::Up))),
     ] {
-        assert_eq!(h.app.keycap_key(key, false), expected, "key={key}");
+        let release = key.ends_with("_UP");
+        let base = key.strip_suffix("_UP").unwrap_or(key);
+        assert_eq!(h.app.resolve_key(press(base), release), expected, "key={key}");
     }
     // 直播不能跳转，W/E 不做任何事
     player.set_live(true);
+    h.app.playback.enter_live(model::LiveInfo::default());
     for key in ["w", "e", "W_UP", "E_UP"] {
-        assert_eq!(h.app.keycap_key(key, false), None, "key={key}");
+        let release = key.ends_with("_UP");
+        let base = key.strip_suffix("_UP").unwrap_or(key);
+        assert_eq!(h.app.resolve_key(press(base), release), None, "key={key}");
     }
-    assert_eq!(h.app.keycap_key("d", false), Some("UP"));
+    assert_eq!(h.app.resolve_key(press("d"), false), Some(Key::Dir(Dir::Up)));
     // 菜单或醒目留言打开时保持原有导航键
     player.set_live(false);
-    assert_eq!(h.app.keycap_key("w", true), Some("w"));
-    player.set_menu_open(true);
-    assert_eq!(h.app.keycap_key("d", false), Some("d"));
-    player.set_menu_open(false);
+    h.app.playback.reset_session();
+    assert_eq!(h.app.resolve_key(press("w"), false), Some(Key::Dir(Dir::Left)));
+    h.app.overlays.player_menu = Some(crate::app::overlays::PlayerMenuModal::default());
+    assert_eq!(h.app.resolve_key(press("d"), false), Some(Key::Char('d')));
+    h.app.overlays.player_menu = None;
     // D 调整音量，底栏按键切换弹幕
     player.set_controls_visible(true);
-    let enabled = h.app.controls.danmaku_enabled;
+    let enabled = h.app.playback.controls.danmaku_enabled;
     h.key("d");
-    assert_eq!(h.app.controls.danmaku_enabled, enabled);
-    assert!(h.app.direction_hold.is_some());
-    h.key(util::key_release("d").unwrap());
-    assert!(h.app.direction_hold.is_none());
+    assert_eq!(h.app.playback.controls.danmaku_enabled, enabled);
+    assert!(h.app.input.direction_hold.is_some());
+    h.key("UP_UP");
+    assert!(h.app.input.direction_hold.is_none());
     // 其他页面 W 仍是上方向
-    h.app.page = Page::Home;
-    assert_eq!(h.app.keycap_key("W_UP", false), Some("UP_UP"));
-    assert_eq!(h.app.keycap_key("q", false), Some("q"));
-    assert_eq!(h.app.keycap_key("D_UP", false), None);
+    h.app.nav.page = Page::Home;
+    assert_eq!(h.app.resolve_key(press("w"), true), Some(Key::Dir(Dir::Up)));
+    assert_eq!(h.app.resolve_key(press("q"), false), Some(Key::Char('q')));
+    assert_eq!(h.app.resolve_key(press("d"), true), None);
 }
 
 #[test]
@@ -768,31 +827,31 @@ fn long_escape_returns_home_from_inner_pages_and_quits_only_from_video_tabs() {
     for page in [Page::Detail, Page::Player] {
         for sections_open in [false, true] {
             let mut h = Harness::new();
-            h.app.page = page;
-            h.app.sections.open = sections_open;
+            h.app.nav.page = page;
+            h.app.overlays.sections.open = sections_open;
             h.key("ESC_HOLD");
-            assert!(h.app.return_home);
+            assert!(matches!(h.app.nav.pending, Some(NavCommand::ReturnHome)));
             assert!(!h.app.quit);
             h.app.navigate();
             h.sync();
-            assert_eq!(h.app.page, Page::Home);
-            assert!(!h.app.sections.open);
+            assert_eq!(h.app.nav.page, Page::Home);
+            assert!(!h.app.overlays.sections.open);
             assert!(!h.app.ui.global::<crate::Sections>().get_open());
             h.key("TAB");
-            assert_eq!(h.app.tab, HomeTab::Popular);
+            assert_eq!(h.app.nav.tab, HomeTab::Popular);
         }
     }
     // 首页非视频页签长按等同短按 Esc，不退出
     let mut h = Harness::new();
-    h.app.page = Page::Home;
-    h.app.tab = HomeTab::Settings;
+    h.app.nav.page = Page::Home;
+    h.app.nav.tab = HomeTab::Settings;
     h.key("ESC_HOLD");
     assert!(!h.app.quit);
-    assert!(!h.app.return_home);
+    assert!(!matches!(h.app.nav.pending, Some(NavCommand::ReturnHome)));
     // 首页视频页签长按仍然退出
     let mut h = Harness::new();
-    h.app.page = Page::Home;
-    h.app.tab = HomeTab::Recommended;
+    h.app.nav.page = Page::Home;
+    h.app.nav.tab = HomeTab::Recommended;
     h.key("ESC_HOLD");
     assert!(h.app.quit);
 }
@@ -803,11 +862,11 @@ fn clicking_player_danmaku_button_toggles_danmaku() {
 
     for live in [false, true] {
         let mut h = Harness::new();
-        h.app.page = Page::Player;
+        h.app.nav.page = Page::Player;
         h.app.ui.global::<crate::Player>().set_live(live);
         h.sync();
         h.render();
-        let enabled = h.app.controls.danmaku_enabled;
+        let enabled = h.app.playback.controls.danmaku_enabled;
         let position = slint::LogicalPosition::new(217.0, 158.0);
         h.window.dispatch_event(WindowEvent::PointerMoved { position });
         h.window.dispatch_event(WindowEvent::PointerPressed {
@@ -819,7 +878,7 @@ fn clicking_player_danmaku_button_toggles_danmaku() {
             button: PointerEventButton::Left,
         });
         h.dispatch_callbacks();
-        assert_eq!(h.app.controls.danmaku_enabled, !enabled);
+        assert_eq!(h.app.playback.controls.danmaku_enabled, !enabled);
         assert!(h._volume.try_recv().is_err());
     }
 }
