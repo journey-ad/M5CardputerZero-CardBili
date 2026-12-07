@@ -81,12 +81,16 @@ fn history_labels_follow_local_calendar_days() {
             (midnight, "今天 00:00", "今天"),
             (midnight - 1, "昨天 23:59", "昨天"),
             (midnight - 86401, "02-27 23:59", "2024年2月27日"),
+            (1704038399, "2023-12-31 23:59", "2023年12月31日"),
             (0, "", ""),
             (-1, "", ""),
         ] {
             assert_eq!(watch_time_at(timestamp, midnight), time);
             assert_eq!(history_day_label_at(timestamp, midnight), label);
         }
+        let new_year_noon = 1704081600; // 2024-01-01 12:00:00 UTC+8
+        assert_eq!(watch_time_at(1704038340, new_year_noon), "昨天 23:59");
+        assert_eq!(watch_time_at(1703951940, new_year_noon), "2023-12-30 23:59");
     });
 }
 

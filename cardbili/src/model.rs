@@ -424,8 +424,13 @@ fn watch_time_at(ts: i64, now: i64) -> String {
         0 => crate::i18n::trf("今天 {}", &[&format!("{:02}:{:02}", hh, mm)]),
         1 => crate::i18n::trf("昨天 {}", &[&format!("{:02}:{:02}", hh, mm)]),
         _ => {
-            let (_, month, date) = civil_from_days(day);
-            format!("{:02}-{:02} {:02}:{:02}", month, date, hh, mm)
+            let (year, month, date) = civil_from_days(day);
+            let (now_year, _, _) = civil_from_days(today);
+            if year == now_year {
+                format!("{:02}-{:02} {:02}:{:02}", month, date, hh, mm)
+            } else {
+                format!("{}-{:02}-{:02} {:02}:{:02}", year, month, date, hh, mm)
+            }
         }
     }
 }
