@@ -62,6 +62,35 @@ impl App {
                 }
                 None
             }
+            Action::Search => {
+                if self.nav.page == Page::Home {
+                    self.request_nav(NavCommand::Search);
+                    None
+                } else if self.nav.page == Page::Search {
+                    Some(Key::Enter)
+                } else {
+                    None
+                }
+            }
+            Action::Voice => None,
+            Action::Clear => {
+                if self.nav.page == Page::Search {
+                    self.search_clear_action();
+                }
+                None
+            }
+            Action::Delete => {
+                if self.nav.page == Page::Search {
+                    self.search_delete_history();
+                }
+                None
+            }
+            Action::Sort => {
+                if self.nav.page == Page::Search {
+                    self.search_cycle_order();
+                }
+                None
+            }
         }
     }
 
@@ -93,6 +122,17 @@ impl App {
             UiAction::VoiceCancel => {
                 if self.active_overlay() == Some(ActiveOverlay::VoiceInput) {
                     self.close_composer();
+                }
+            }
+            UiAction::SearchVoice(pressed) => {
+                if self.nav.page == Page::Search && self.active_overlay().is_none() {
+                    if pressed {
+                        if !self.search_voice_recording() {
+                            self.start_search_voice();
+                        }
+                    } else {
+                        self.finish_search_voice();
+                    }
                 }
             }
             UiAction::SuperChatClose => {

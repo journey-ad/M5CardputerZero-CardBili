@@ -27,11 +27,16 @@ pub enum Action {
     Recognize,
     Send,
     Cancel,
+    Search,
+    Voice,
+    Clear,
+    Sort,
+    Delete,
 }
 
 impl Action {
     #[cfg(test)]
-    pub const ALL: [Self; 25] = [
+    pub const ALL: [Self; 30] = [
         Self::Sections,
         Self::Select,
         Self::SpeedTest,
@@ -57,6 +62,11 @@ impl Action {
         Self::Recognize,
         Self::Send,
         Self::Cancel,
+        Self::Search,
+        Self::Voice,
+        Self::Clear,
+        Self::Sort,
+        Self::Delete,
     ];
     pub fn label(self) -> &'static str {
         match self {
@@ -85,6 +95,11 @@ impl Action {
             Self::Recognize => crate::i18n::tr("识别"),
             Self::Send => crate::i18n::tr("发送"),
             Self::Cancel => crate::i18n::tr("取消"),
+            Self::Search => crate::i18n::tr("搜索"),
+            Self::Voice => crate::i18n::tr("语音"),
+            Self::Clear => crate::i18n::tr("清空"),
+            Self::Sort => crate::i18n::tr("排序"),
+            Self::Delete => crate::i18n::tr("删除"),
         }
     }
 }
@@ -111,7 +126,9 @@ pub fn actions(
         Page::Home => {
             if tab != HomeTab::Settings {
                 slots[first] = Some(Refresh);
-                if !logged {
+                if matches!(tab, HomeTab::Recommended | HomeTab::Popular) {
+                    slots[first + 1] = Some(Search);
+                } else if !logged {
                     slots[first + 1] = Some(Login);
                 }
             }
@@ -162,6 +179,9 @@ pub fn actions(
         Page::Collection => {
             slots[first] = Some(if retry { Retry } else { Play });
             slots[first + 1] = Some(Detail);
+            slots[last] = Some(Back);
+        }
+        Page::Search => {
             slots[last] = Some(Back);
         }
     }

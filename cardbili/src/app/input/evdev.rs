@@ -16,7 +16,7 @@ use std::thread;
 pub(in crate::app) fn code_key(code: u16) -> Option<Key> {
     Some(match code {
         103 | 33 => Key::Dir(Dir::Up),
-        108 | 31 | 45 => Key::Dir(Dir::Down),
+        108 | 45 => Key::Dir(Dir::Down),
         105 | 44 => Key::Dir(Dir::Left),
         106 | 46 => Key::Dir(Dir::Right),
         104 => Key::PageUp,
@@ -38,11 +38,44 @@ pub(in crate::app) fn code_key(code: u16) -> Option<Key> {
         11 | 94 => Key::Char('0'),
         16 => Key::Char('q'), 17 => Key::Char('w'), 18 => Key::Char('e'), 19 => Key::Char('r'),
         20 => Key::Char('t'), 21 => Key::Char('y'), 22 => Key::Char('u'), 23 => Key::Char('i'),
-        24 => Key::Char('o'), 25 => Key::Char('p'), 30 => Key::Char('a'), 32 => Key::Char('d'),
+        24 => Key::Char('o'), 25 => Key::Char('p'), 30 => Key::Char('a'), 31 => Key::Char('s'),
+        32 => Key::Char('d'),
         34 => Key::Char('g'), 35 => Key::Char('h'), 36 => Key::Char('j'), 37 => Key::Char('k'),
         38 => Key::Char('l'), 47 => Key::Char('v'), 48 => Key::Char('b'), 49 => Key::Char('n'),
         50 => Key::Char('m'),
         _ => return None,
+    })
+}
+
+/// 将实体按键码映射为搜索打字态的可打印文本字符
+#[cfg(any(not(feature = "desktop"), test))]
+pub(in crate::app) fn code_text(code: u16, shift: bool) -> Option<char> {
+    let ch = match code {
+        2 | 26 => '1',
+        3 | 27 => '2',
+        4 | 39 => '3',
+        5 | 40 => '4',
+        6 | 41 => '5',
+        7 | 43 => '6',
+        8 | 51 => '7',
+        9 | 52 => '8',
+        10 | 53 => '9',
+        11 | 94 => '0',
+        12 => if shift { '_' } else { '-' },
+        13 => if shift { '+' } else { '=' },
+        57 => ' ',
+        16 => 'q', 17 => 'w', 18 => 'e', 19 => 'r', 20 => 't',
+        21 => 'y', 22 => 'u', 23 => 'i', 24 => 'o', 25 => 'p',
+        30 => 'a', 31 => 's', 32 => 'd', 33 => 'f', 34 => 'g',
+        35 => 'h', 36 => 'j', 37 => 'k', 38 => 'l',
+        44 => 'z', 45 => 'x', 46 => 'c', 47 => 'v', 48 => 'b',
+        49 => 'n', 50 => 'm',
+        _ => return None,
+    };
+    Some(if shift && ch.is_ascii_alphabetic() {
+        ch.to_ascii_uppercase()
+    } else {
+        ch
     })
 }
 
@@ -96,12 +129,19 @@ pub(in crate::app) fn spawn_keys(path: String, tx: mpsc::Sender<InputEvent>) {
                 continue;
             }
             if value == 1 {
-                if let Some(key) = code_key(code) {
-                    let key = if key == Key::Tab && shift.iter().any(|down| *down) {
+                let shift_down = shift.iter().any(|down| *down);
+                let key = code_key(code).map(|key| {
+                    if key == Key::Tab && shift_down {
                         Key::Backtab
                     } else {
                         key
-                    };
+                    }
+                });
+                if let Some(ch) = code_text(code, shift_down) {
+                    if tx.send(InputEvent::TextPress { key, ch }).is_err() {
+                        break;
+                    }
+                } else if let Some(key) = key {
                     if tx.send(InputEvent::Press(key)).is_err() {
                         break;
                     }

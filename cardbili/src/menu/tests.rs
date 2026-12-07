@@ -4,7 +4,7 @@ fn labels(slots: [Option<Action>; 5]) -> [&'static str; 5] {
     slots.map(|action| action.map(Action::label).unwrap_or(""))
 }
 
-const PAGES: [Page; 9] = [
+const PAGES: [Page; 10] = [
     Page::Home,
     Page::Player,
     Page::Detail,
@@ -14,6 +14,7 @@ const PAGES: [Page; 9] = [
     Page::Following,
     Page::Comments,
     Page::Collection,
+    Page::Search,
 ];
 const POSITIONS: [MenuPosition; 3] = [MenuPosition::Top, MenuPosition::Left, MenuPosition::Right];
 
@@ -23,13 +24,13 @@ fn home_menu_covers_every_tab_and_login_state() {
         for (tab, anonymous, logged) in [
             (
                 HomeTab::Recommended,
-                ["刷新", "登录", "播放", "详情", "说明"],
-                ["刷新", "", "播放", "详情", "说明"],
+                ["刷新", "搜索", "播放", "详情", "说明"],
+                ["刷新", "搜索", "播放", "详情", "说明"],
             ),
             (
                 HomeTab::Popular,
-                ["刷新", "登录", "播放", "详情", "说明"],
-                ["刷新", "", "播放", "详情", "说明"],
+                ["刷新", "搜索", "播放", "详情", "说明"],
+                ["刷新", "搜索", "播放", "详情", "说明"],
             ),
             (
                 HomeTab::Dynamic,

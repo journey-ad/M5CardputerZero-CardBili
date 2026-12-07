@@ -18,6 +18,14 @@ pub enum Msg {
     FollowingTags(u64, Result<Vec<api::FollowingTag>, String>),
     FollowingGroup(u64, i64, u32, Result<model::FollowingPage, String>),
 
+    // 搜索
+    SearchVideos(u64, u32, Result<model::VideoPage, String>),
+    SearchUsers(u64, u32, Result<model::SearchUserPage, String>),
+    SearchLive(u64, u32, Result<model::VideoPage, String>),
+    SearchHotwords(u64, Result<Vec<String>, String>),
+    SearchSuggest(u64, Result<Vec<String>, String>),
+    SearchUserAvatar(u64, String, cache::Pixels),
+
     // 详情与评论
     DetailLoaded(u64, model::Detail, cache::Pixels),
     DetailError(u64, String),

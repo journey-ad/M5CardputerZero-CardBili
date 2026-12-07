@@ -156,12 +156,30 @@ fn request(
     }
 }
 
+fn is_bilibili_url(url: &str) -> bool {
+    url.parse::<ureq::http::Uri>()
+        .ok()
+        .and_then(|uri| {
+            uri.host()
+                .map(|host| host == "bilibili.com" || host.ends_with(".bilibili.com"))
+        })
+        .unwrap_or(false)
+}
+
 pub fn get_with_headers(
     url: &str,
     cookies: Option<&str>,
     headers: &RequestHeaders<'_>,
 ) -> Result<String, String> {
-    request(agent(), url, cookies, headers, None, 25)
+    let cookies = cookies.filter(|value| !value.is_empty());
+    let anon;
+    let client = if cookies.is_none() && is_bilibili_url(url) {
+        anon = session::anonymous_client();
+        &anon
+    } else {
+        agent()
+    };
+    request(client, url, cookies, headers, None, 25)
         .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
 }
 

@@ -22,6 +22,7 @@ mod overlays;
 mod platform;
 mod playback;
 mod scroll;
+mod search;
 mod sections;
 mod state;
 mod tick;
@@ -216,7 +217,7 @@ fn connect_ui(ui: &AppWindow, tx: mpsc::Sender<Msg>, input_tx: mpsc::Sender<Inpu
         let p_menu_toggle = input_tx.clone();
         let p_menu_close = input_tx.clone();
         let p_menu_act = input_tx.clone();
-        let p_track = input_tx;
+        let p_track = input_tx.clone();
         let player = ui.global::<crate::Player>();
         player.on_toggle_play(move || send(&p_toggle, UiAction::PlayerTogglePlay));
         player.on_refresh(move || send(&p_refresh, UiAction::PlayerRefreshLive));
@@ -242,6 +243,12 @@ fn connect_ui(ui: &AppWindow, tx: mpsc::Sender<Msg>, input_tx: mpsc::Sender<Inpu
     ui.global::<crate::Confirm>().on_result(move |accepted| {
         let _ = tx.send(Msg::Confirmed(accepted));
     });
+
+    {
+        let search_voice = ui.global::<crate::Search>();
+        let voice_tx = input_tx.clone();
+        search_voice.on_voice(move |pressed| send(&voice_tx, UiAction::SearchVoice(pressed)));
+    }
 }
 
 #[cfg(test)]

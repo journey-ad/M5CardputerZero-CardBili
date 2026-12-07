@@ -63,6 +63,8 @@ impl App {
         }
         if k == Key::Char('h') {
             self.overlays.help = true;
+        } else if k == Key::Char('s') && self.nav.tab != HomeTab::Settings {
+            self.request_nav(NavCommand::Search);
         } else if k == Key::Char('l') && self.nav.tab != HomeTab::Settings {
             self.request_nav(NavCommand::Login);
         } else if self.nav.tab == HomeTab::Settings {

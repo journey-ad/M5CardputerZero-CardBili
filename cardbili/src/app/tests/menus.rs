@@ -5,6 +5,12 @@ use super::navigation::NavCommand;
 fn synchronized_menu_tracks_login_and_help_changes() {
     let mut h = Harness::new();
     h.sync();
+    assert_eq!(h.labels(), ["刷新", "搜索", "播放", "详情", "说明"]);
+    h.app.nav.tab = HomeTab::Popular;
+    h.sync();
+    assert_eq!(h.labels(), ["刷新", "搜索", "播放", "详情", "说明"]);
+    h.app.nav.tab = HomeTab::Dynamic;
+    h.sync();
     assert_eq!(h.labels(), ["刷新", "登录", "播放", "详情", "说明"]);
     h.app.account.cookies = Some("DedeUserID=1".into());
     h.sync();
@@ -36,7 +42,7 @@ fn overlays_replace_background_menu_and_restore_it_on_close() {
     h.key("8");
     h.key("8_UP");
     h.sync();
-    assert_eq!(h.labels(), ["刷新", "登录", "播放", "详情", "说明"]);
+    assert_eq!(h.labels(), ["刷新", "搜索", "播放", "详情", "说明"]);
 }
 
 #[test]
@@ -264,4 +270,35 @@ fn retry_menu_reflects_each_pages_own_error() {
         assert_eq!(h.labels()[1], "重试", "page={page:?}");
         assert_eq!(h.labels()[4], "返回");
     }
+}
+
+#[test]
+fn search_page_menus_follow_phase_focus_and_tab() {
+    let mut h = Harness::new();
+    h.app.nav.page = Page::Search;
+    h.sync();
+    assert_eq!(h.labels(), ["", "语音", "搜索", "", "返回"]);
+
+    h.app.search.history = vec!["历史词".into()];
+    h.sync();
+    h.sync();
+    assert_eq!(h.labels(), ["", "语音", "搜索", "删除", "返回"]);
+
+    h.key("UP");
+    h.sync();
+    assert_eq!(h.labels(), ["清空", "语音", "搜索", "", "返回"]);
+
+    h.app.search.phase = search::SearchPhase::Results;
+    h.app.search.focus = search::InputFocus::Browse;
+    h.app.search.tab = model::SearchTab::Video;
+    h.sync();
+    assert_eq!(h.labels(), ["排序", "", "播放", "详情", "返回"]);
+
+    h.app.search.tab = model::SearchTab::User;
+    h.sync();
+    assert_eq!(h.labels(), ["排序", "", "作品", "", "返回"]);
+
+    h.app.search.tab = model::SearchTab::Live;
+    h.sync();
+    assert_eq!(h.labels(), ["", "", "播放", "", "返回"]);
 }

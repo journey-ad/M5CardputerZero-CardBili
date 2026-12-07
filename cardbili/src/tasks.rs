@@ -625,3 +625,99 @@ pub fn probe_cdn(request: u64, cancel: CancelToken, cookies: Option<String>, tx:
         ));
     });
 }
+
+fn search_policy(page: u32, force: bool) -> CachePolicy {
+    if page == 1 && !force {
+        CachePolicy::Standard
+    } else {
+        CachePolicy::ForceRefresh
+    }
+}
+
+pub fn load_search_videos(
+    keyword: String,
+    order: crate::model::SearchVideoOrder,
+    page: u32,
+    cookies: Option<String>,
+    request: u64,
+    force: bool,
+    tx: Sender<Msg>,
+) {
+    thread::spawn(move || {
+        let policy = search_policy(page, force);
+        let result = api::search::videos(&keyword, order, page, cookies.as_deref(), policy);
+        let _ = tx.send(Msg::SearchVideos(request, page, result));
+    });
+}
+
+pub fn load_search_users(
+    keyword: String,
+    order: crate::model::SearchUserOrder,
+    page: u32,
+    cookies: Option<String>,
+    request: u64,
+    force: bool,
+    tx: Sender<Msg>,
+) {
+    thread::spawn(move || {
+        let policy = search_policy(page, force);
+        let result = api::search::users(&keyword, order, page, cookies.as_deref(), policy);
+        let _ = tx.send(Msg::SearchUsers(request, page, result));
+    });
+}
+
+pub fn load_search_live(
+    keyword: String,
+    page: u32,
+    cookies: Option<String>,
+    request: u64,
+    force: bool,
+    tx: Sender<Msg>,
+) {
+    thread::spawn(move || {
+        let policy = search_policy(page, force);
+        let result = api::search::live(&keyword, page, cookies.as_deref(), policy);
+        let _ = tx.send(Msg::SearchLive(request, page, result));
+    });
+}
+
+pub fn load_search_hotwords(cookies: Option<String>, request: u64, tx: Sender<Msg>) {
+    thread::spawn(move || {
+        let result = api::search::hotwords(cookies.as_deref(), CachePolicy::Standard);
+        let _ = tx.send(Msg::SearchHotwords(request, result));
+    });
+}
+
+pub fn load_search_suggest(keyword: String, request: u64, tx: Sender<Msg>) {
+    thread::spawn(move || {
+        let result = api::search::suggest(&keyword);
+        let _ = tx.send(Msg::SearchSuggest(request, result));
+    });
+}
+
+pub fn load_search_user_avatars(
+    users: Vec<crate::model::SearchUser>,
+    request: u64,
+    cancel: CancelToken,
+    tx: Sender<Msg>,
+) {
+    thread::spawn(move || {
+        let Some(_permit) = acquire_image_slot(&cancel) else {
+            return;
+        };
+        for user in users {
+            if cancel.is_cancelled() {
+                break;
+            }
+            if let Some(avatar) = crate::cache::avatar(&user.face) {
+                if cancel.is_cancelled()
+                    || tx
+                        .send(Msg::SearchUserAvatar(request, user.owner.mid, avatar))
+                        .is_err()
+                {
+                    break;
+                }
+            }
+        }
+    });
+}

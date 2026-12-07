@@ -35,7 +35,7 @@ impl Key {
     pub fn from_char(ch: char) -> Self {
         match ch {
             'f' => Self::Dir(Dir::Up),
-            'x' | 's' => Self::Dir(Dir::Down),
+            'x' => Self::Dir(Dir::Down),
             'z' => Self::Dir(Dir::Left),
             'c' => Self::Dir(Dir::Right),
             '4'..='8' => Self::Slot(ch as u8 - b'4'),
@@ -68,7 +68,7 @@ impl Key {
     pub fn tracks_release(self) -> bool {
         matches!(
             self,
-            Self::Dir(_) | Self::Slot(_) | Self::Space | Self::Char('w' | 'e' | 'd' | 'l')
+            Self::Dir(_) | Self::Slot(_) | Self::Space | Self::Char('w' | 'e' | 's' | 'd' | 'l')
         )
     }
 }
@@ -84,6 +84,7 @@ pub enum UiAction {
     VoiceRecognize(bool),
     VoiceSend,
     VoiceCancel,
+    SearchVoice(bool),
     SuperChatClose,
     SuperChatScroll(f32),
     PlayerTogglePlay,
@@ -104,6 +105,7 @@ pub enum UiAction {
 #[derive(Debug, Clone, PartialEq)]
 pub enum InputEvent {
     Press(Key),
+    TextPress { key: Option<Key>, ch: char },
     Release(Key),
     EscDown,
     EscUp,
@@ -128,6 +130,14 @@ impl InputEvent {
             "DANMAKU_UP" => Some(Self::Ui(UiAction::PlayerDanmakuRelease { cancel: false })),
             "DANMAKU_CANCEL" => Some(Self::Ui(UiAction::PlayerDanmakuRelease { cancel: true })),
             _ => {
+                if let Some(rest) = token.strip_prefix("CHAR:") {
+                    let ch = rest.chars().next()?;
+                    let key = Key::from_char(ch.to_ascii_lowercase());
+                    return Some(Self::TextPress {
+                        key: Some(key),
+                        ch,
+                    });
+                }
                 if let Some(prefix) = token.strip_suffix("_UP") {
                     return Key::from_name(prefix).map(Self::Release);
                 }

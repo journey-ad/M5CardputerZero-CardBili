@@ -35,7 +35,7 @@ fn desktop_key(k: minifb::Key) -> Option<Key> {
         K::Left | K::Z => Key::Dir(Dir::Left),
         K::Right | K::C => Key::Dir(Dir::Right),
         K::Up | K::F => Key::Dir(Dir::Up),
-        K::Down | K::X | K::S => Key::Dir(Dir::Down),
+        K::Down | K::X => Key::Dir(Dir::Down),
         K::PageUp => Key::PageUp,
         K::PageDown => Key::PageDown,
         K::Enter => Key::Enter,
@@ -66,6 +66,37 @@ fn desktop_key(k: minifb::Key) -> Option<Key> {
         K::M => Key::Char('m'),
         K::J => Key::Char('j'),
         K::K => Key::Char('k'),
+        K::S => Key::Char('s'),
+        _ => return None,
+    })
+}
+
+/// 桌面预览：提取搜索打字态的可打印字符
+#[cfg(feature = "desktop")]
+fn desktop_text(k: minifb::Key, shift: bool) -> Option<char> {
+    use minifb::Key as K;
+    let letter = match k {
+        K::A => Some('a'), K::B => Some('b'), K::C => Some('c'), K::D => Some('d'),
+        K::E => Some('e'), K::F => Some('f'), K::G => Some('g'), K::H => Some('h'),
+        K::I => Some('i'), K::J => Some('j'), K::K => Some('k'), K::L => Some('l'),
+        K::M => Some('m'), K::N => Some('n'), K::O => Some('o'), K::P => Some('p'),
+        K::Q => Some('q'), K::R => Some('r'), K::S => Some('s'), K::T => Some('t'),
+        K::U => Some('u'), K::V => Some('v'), K::W => Some('w'), K::X => Some('x'),
+        K::Y => Some('y'), K::Z => Some('z'),
+        _ => None,
+    };
+    if let Some(ch) = letter {
+        return Some(if shift { ch.to_ascii_uppercase() } else { ch });
+    }
+    Some(match k {
+        K::Key0 => '0', K::Key1 => '1', K::Key2 => '2', K::Key3 => '3', K::Key4 => '4',
+        K::Key5 => '5', K::Key6 => '6', K::Key7 => '7', K::Key8 => '8', K::Key9 => '9',
+        K::Space => ' ',
+        K::Minus => if shift { '_' } else { '-' },
+        K::Equal => if shift { '+' } else { '=' },
+        K::Period => '.',
+        K::Slash => '/',
+        K::Semicolon => if shift { ':' } else { ';' },
         _ => return None,
     })
 }
@@ -282,14 +313,18 @@ impl Display {
             let cur: HashSet<minifb::Key> = self.win.get_keys().into_iter().collect();
             for key in cur.iter() {
                 if !self.prev_keys.contains(key) {
-                    if let Some(mapped) = desktop_key(*key) {
-                        let shift = cur.contains(&minifb::Key::LeftShift)
-                            || cur.contains(&minifb::Key::RightShift);
-                        let mapped = if mapped == Key::Tab && shift {
+                    let shift = cur.contains(&minifb::Key::LeftShift)
+                        || cur.contains(&minifb::Key::RightShift);
+                    let mapped = desktop_key(*key).map(|mapped| {
+                        if mapped == Key::Tab && shift {
                             Key::Backtab
                         } else {
                             mapped
-                        };
+                        }
+                    });
+                    if let Some(ch) = desktop_text(*key, shift) {
+                        let _ = self.input_tx.send(InputEvent::TextPress { key: mapped, ch });
+                    } else if let Some(mapped) = mapped {
                         let _ = self.input_tx.send(InputEvent::Press(mapped));
                     }
                 }

@@ -1,6 +1,6 @@
 import { HomeTab, Page, VideoLayout, MenuPosition, TrackMenu, PlayerMenuAction } from "types.slint";
 import { Icons } from "components/base/icons.slint";
-import { Cmt, DmRow, VideoRow, FavoriteRow, FollowingRow, HistoryHeader, SuperChatRow } from "common.slint";
+import { Cmt, DmRow, VideoRow, FavoriteRow, FollowingRow, HistoryHeader, SuperChatRow, SearchSuggestRow, SearchUserRow } from "common.slint";
 
 // 界面语言：lang 为 0 时显示中文原文，否则由 Rust 按 i18n/*.po 查表
 // tr 读取 lang，切换语言时所有文案绑定随之刷新
@@ -19,7 +19,7 @@ export global Layout {
     out property <length> bottom-bar-height: 20px;
     out property <length> sidebar-width: Nav.page == Page.home && Preferences.menu-position != MenuPosition.top ? 56px : 0px;
     out property <length> video-x: Preferences.menu-position == MenuPosition.left ? self.sidebar-width : 0px;
-    out property <length> video-y: Nav.page == Page.collection ? 30px : (Preferences.menu-position == MenuPosition.top ? 24px : 0px);
+    out property <length> video-y: Nav.page == Page.collection ? 30px : (Nav.page == Page.search ? 42px : (Preferences.menu-position == MenuPosition.top ? 24px : 0px));
     out property <length> video-width: self.window-width - self.sidebar-width;
     out property <length> video-height: self.window-height - self.video-y - self.bottom-bar-height;
 }
@@ -329,4 +329,23 @@ export global Sections {
     in-out property <int> selected: 0;
     in-out property <bool> loading: false;
     in-out property <string> error: "";
+}
+
+export global Search {
+    in-out property <bool> results-mode: false;
+    in-out property <bool> typing: false;
+    in-out property <bool> voice-recording: false;
+    in-out property <string> query: "";
+    in-out property <string> voice-hint: "";
+    in-out property <[SearchSuggestRow]> input-rows: [];
+    in-out property <int> input-selected: 0;
+    in-out property <int> active-tab: 0;
+    in-out property <string> order-label: "";
+    in-out property <bool> show-order: true;
+    in-out property <[SearchUserRow]> user-rows: [];
+    in-out property <int> user-selected: 0;
+    in-out property <bool> loading: false;
+    in-out property <string> error: "";
+    in-out property <string> empty-text: "";
+    callback voice(bool);
 }

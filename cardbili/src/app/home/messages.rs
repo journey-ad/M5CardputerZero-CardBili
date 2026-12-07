@@ -244,6 +244,22 @@ impl App {
                     &mut self.collection.dirty,
                 )
             }
+            CoverSource::Search => {
+                if request != self.search.request {
+                    return;
+                }
+                let Some((items, covers)) = self.search.active_video_items_and_covers_mut() else {
+                    return;
+                };
+                let Some(index) = items.iter().position(|item| item.bvid == bvid) else {
+                    return;
+                };
+                if let Some(cover) = covers.get_mut(index) {
+                    *cover = Some(image::raw_to_image(w, h, &raw));
+                    self.search.dirty = true;
+                }
+                return;
+            }
         };
         let Some(index) = items.iter().position(|item| item.bvid == bvid) else {
             return;

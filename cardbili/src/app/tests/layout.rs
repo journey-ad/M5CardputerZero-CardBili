@@ -33,6 +33,19 @@ fn slint_geometry_reserves_navigation_and_bottom_bar_space() {
         ),
         (0.0, 30.0, 120.0)
     );
+    h.app.nav.page = Page::Search;
+    h.sync();
+    let layout = h.app.ui.global::<crate::Layout>();
+    assert_eq!(
+        (
+            layout.get_sidebar_width(),
+            layout.get_video_x(),
+            layout.get_video_y(),
+            layout.get_video_width(),
+            layout.get_video_height()
+        ),
+        (0.0, 0.0, 42.0, 320.0, 108.0)
+    );
 }
 
 #[test]
@@ -140,6 +153,7 @@ fn software_renderer_draws_pages_and_menu_slots_without_a_display() {
         Page::Following,
         Page::Favorites,
         Page::Collection,
+        Page::Search,
         Page::Player,
     ] {
         h.app.nav.page = page;
@@ -148,6 +162,60 @@ fn software_renderer_draws_pages_and_menu_slots_without_a_display() {
         assert_eq!(pixels.len(), 320 * 170);
         assert!(pixels.iter().any(|pixel| pixel.r > 100), "page={page:?}");
     }
+    h.app.nav.page = Page::Search;
+    h.app.search.phase = search::SearchPhase::Results;
+    h.app.search.tab = model::SearchTab::Video;
+    h.app.search.videos.items = vec![item("BV-search-render")];
+    h.app.search.videos.covers = vec![None];
+    h.app.search.dirty = true;
+    h.sync();
+    let pixels = h.render();
+    assert_eq!(pixels.len(), 320 * 170);
+    assert!(pixels.iter().any(|pixel| pixel.r > 100));
+
+    // UP 主搜索行绘制昵称、金色等级与副标题文字
+    h.app.search.tab = model::SearchTab::User;
+    h.app.search.users.items = vec![model::SearchUser {
+        owner: model::Owner {
+            mid: "123".into(),
+            name: "测试UP主".into(),
+        },
+        fans: 12345,
+        videos: 6,
+        level: 5,
+        signature: "简介文本".into(),
+        ..Default::default()
+    }];
+    h.app.search.ui_dirty = true;
+    h.sync();
+    let user_row = h
+        .app
+        .ui
+        .global::<crate::Search>()
+        .get_user_rows()
+        .row_data(0)
+        .unwrap();
+    assert_eq!(user_row.user, "测试UP主");
+    assert_eq!(user_row.level, "Lv5");
+    let pixels = h.render();
+    let name_pixels = (45..62)
+        .flat_map(|y| (39..260).map(move |x| y * 320 + x))
+        .filter(|&index| pixels[index].r > 150)
+        .count();
+    let gold_level_pixels = (45..62)
+        .flat_map(|y| (39..260).map(move |x| y * 320 + x))
+        .filter(|&index| {
+            let pixel = pixels[index];
+            pixel.r > 200 && pixel.g > 170 && pixel.b < 150
+        })
+        .count();
+    let sub_pixels = (62..76)
+        .flat_map(|y| (39..260).map(move |x| y * 320 + x))
+        .filter(|&index| pixels[index].r > 90)
+        .count();
+    assert!(name_pixels > 20, "UP主昵称未渲染出文字像素: {name_pixels}");
+    assert!(gold_level_pixels > 5, "UP主金色等级未渲染出文字像素: {gold_level_pixels}");
+    assert!(sub_pixels > 20, "UP主简介未渲染出文字像素: {sub_pixels}");
     h.app.nav.page = Page::Home;
     h.app.nav.tab = HomeTab::Settings;
     h.sync();

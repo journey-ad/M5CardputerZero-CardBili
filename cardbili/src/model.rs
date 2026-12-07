@@ -50,6 +50,130 @@ impl FeedSource {
 pub enum CoverSource {
     Feed(FeedSource),
     Collection,
+    Search,
+}
+
+/// 搜索结果分类
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum SearchTab {
+    #[default]
+    Video,
+    User,
+    Live,
+}
+
+impl SearchTab {
+    pub const ALL: [Self; 3] = [Self::Video, Self::User, Self::Live];
+
+    pub fn index(self) -> usize {
+        match self {
+            Self::Video => 0,
+            Self::User => 1,
+            Self::Live => 2,
+        }
+    }
+
+    pub fn cycle(self, step: i32) -> Self {
+        let len = Self::ALL.len() as i32;
+        let idx = (self.index() as i32 + step).rem_euclid(len) as usize;
+        Self::ALL[idx]
+    }
+}
+
+/// 视频搜索排序方式
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum SearchVideoOrder {
+    #[default]
+    TotalRank,
+    Click,
+    PubDate,
+    Dm,
+}
+
+impl SearchVideoOrder {
+    pub const ALL: [Self; 4] = [Self::TotalRank, Self::Click, Self::PubDate, Self::Dm];
+
+    pub fn cycle(self, step: i32) -> Self {
+        let len = Self::ALL.len() as i32;
+        let pos = Self::ALL.iter().position(|item| *item == self).unwrap_or(0) as i32;
+        Self::ALL[(pos + step).rem_euclid(len) as usize]
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::TotalRank => crate::i18n::tr("综合"),
+            Self::Click => crate::i18n::tr("播放"),
+            Self::PubDate => crate::i18n::tr("最新"),
+            Self::Dm => crate::i18n::tr("弹幕"),
+        }
+    }
+
+    pub fn api_value(self) -> &'static str {
+        match self {
+            Self::TotalRank => "totalrank",
+            Self::Click => "click",
+            Self::PubDate => "pubdate",
+            Self::Dm => "dm",
+        }
+    }
+}
+
+/// UP 主搜索排序方式
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum SearchUserOrder {
+    #[default]
+    Default,
+    Fans,
+    Level,
+}
+
+impl SearchUserOrder {
+    pub const ALL: [Self; 3] = [Self::Default, Self::Fans, Self::Level];
+
+    pub fn cycle(self, step: i32) -> Self {
+        let len = Self::ALL.len() as i32;
+        let pos = Self::ALL.iter().position(|item| *item == self).unwrap_or(0) as i32;
+        Self::ALL[(pos + step).rem_euclid(len) as usize]
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Default => crate::i18n::tr("默认"),
+            Self::Fans => crate::i18n::tr("粉丝"),
+            Self::Level => crate::i18n::tr("等级"),
+        }
+    }
+
+    pub fn api_value(self) -> &'static str {
+        match self {
+            Self::Default => "0",
+            Self::Fans => "fans",
+            Self::Level => "level",
+        }
+    }
+}
+
+/// 搜索出的 UP 主条目
+#[derive(Clone, Default)]
+pub struct SearchUser {
+    pub owner: Owner,
+    pub face: String,
+    pub signature: String,
+    pub fans: i64,
+    pub videos: i64,
+    pub level: i64,
+}
+
+pub struct SearchUserPage {
+    pub items: Vec<SearchUser>,
+    pub has_more: bool,
+}
+
+/// 搜索框输入的直达目标
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DirectTarget {
+    Video(String),
+    Author(String),
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

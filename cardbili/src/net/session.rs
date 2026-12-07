@@ -7,7 +7,7 @@ use super::new_agent;
 use crate::diagnostics;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 
 #[derive(Clone, Default, Deserialize, Serialize)]
 pub struct Credentials {
@@ -44,6 +44,19 @@ impl Session {
 }
 
 static CURRENT: Mutex<Option<Session>> = Mutex::new(None);
+static ANONYMOUS: OnceLock<ureq::Agent> = OnceLock::new();
+
+pub fn anonymous_client() -> ureq::Agent {
+    ANONYMOUS
+        .get_or_init(|| {
+            let client = new_agent();
+            if let Err(error) = prepare_anonymous(&client) {
+                diagnostics::write(format_args!("[网络] 初始化匿名设备会话失败: {error}"));
+            }
+            client
+        })
+        .clone()
+}
 
 fn fill_random(buf: &mut [u8]) -> Result<(), Box<dyn std::error::Error>> {
     getrandom::getrandom(buf)

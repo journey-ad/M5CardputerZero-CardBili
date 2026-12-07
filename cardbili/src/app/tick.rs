@@ -6,6 +6,7 @@ impl App {
         self.tick_playback();
         self.tick_input();
         self.tick_like();
+        self.tick_search();
         self.report_history(false, false);
 
         if self.nav.page == Page::Home && self.nav.tab.is_video() {

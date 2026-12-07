@@ -20,6 +20,7 @@ pub(in crate::app) enum BackTarget {
     },
     Collection(CollectionState),
     Following(following::FollowingState),
+    Search(search::SearchState),
     Favorites {
         selected_id: Option<i64>,
         selection: usize,
@@ -99,6 +100,20 @@ impl App {
                     },
                 );
                 Some(BackTarget::Collection(saved))
+            }
+            Page::Search => {
+                if self.search.is_video_list_active() {
+                    let sel = self.nav.sel;
+                    let list_scroll = self.home.list_scroll;
+                    let grid_scroll = self.home.grid_scroll;
+                    if let Some(slot) = self.search.active_video_slot_mut() {
+                        slot.selection = sel;
+                        slot.list_scroll = list_scroll;
+                        slot.grid_scroll = grid_scroll;
+                    }
+                }
+                let saved = self.search.take_for_back_stack();
+                Some(BackTarget::Search(saved))
             }
             Page::Player if !matches!(command, NavCommand::Play { .. } | NavCommand::Live { .. }) => {
                 let position = self
@@ -336,6 +351,19 @@ impl App {
                 if self.collection.profile.is_none() {
                     self.load_author_profile();
                 }
+            }
+            Some(BackTarget::Search(mut previous)) => {
+                self.nav.page = Page::Search;
+                previous.request = self.search.request;
+                previous.suggest_request = self.search.suggest_request;
+                previous.hotwords_request = self.search.hotwords_request;
+                previous.voice_request = self.search.voice_request;
+                previous.focus = search::InputFocus::Browse;
+                previous.voice_phase = search::SearchVoicePhase::Idle;
+                previous.voice_hint.clear();
+                previous.dirty = true;
+                self.search = previous;
+                self.restore_search_view();
             }
             Some(BackTarget::Play {
                 info,

@@ -35,6 +35,22 @@ impl App {
                 self.following_group_loaded(request, tagid, page, result)
             }
 
+            // 搜索
+            Msg::SearchVideos(request, page, result) => {
+                self.search_videos_loaded(request, page, result)
+            }
+            Msg::SearchUsers(request, page, result) => {
+                self.search_users_loaded(request, page, result)
+            }
+            Msg::SearchLive(request, page, result) => {
+                self.search_live_loaded(request, page, result)
+            }
+            Msg::SearchHotwords(request, result) => self.search_hotwords_loaded(request, result),
+            Msg::SearchSuggest(request, result) => self.search_suggest_loaded(request, result),
+            Msg::SearchUserAvatar(request, mid, pixels) => {
+                self.search_user_avatar_loaded(request, mid, pixels)
+            }
+
             // 详情与评论
             Msg::DetailLoaded(request, data, pixels) => self.detail_loaded(request, data, pixels),
             Msg::DetailError(request, error) => {
@@ -132,6 +148,7 @@ impl App {
                 self.home.dirty = true;
                 self.home.synced_view = None;
                 self.collection.dirty = true;
+                self.search.dirty = true;
                 if self.nav.page == Page::Detail {
                     if let Some(display) = &self.detail.display {
                         detail.set_title(crate::title_i18n::display(&display.data.title).into());

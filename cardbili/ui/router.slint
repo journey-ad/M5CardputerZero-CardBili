@@ -9,6 +9,7 @@ import { CommentsPage } from "pages/comments.slint";
 import { FavoritesPage } from "pages/favorites.slint";
 import { FollowingPage } from "pages/following.slint";
 import { AboutPage } from "pages/about.slint";
+import { SearchPage } from "pages/search.slint";
 
 export component Router inherits Rectangle {
     width: 100%; height: 100%;
@@ -22,4 +23,5 @@ export component Router inherits Rectangle {
     if Nav.page == Page.comments: CommentsPage {}
     if Nav.page == Page.following: FollowingPage {}
     if Nav.page == Page.favorites: FavoritesPage {}
+    if Nav.page == Page.search: SearchPage {}
 }

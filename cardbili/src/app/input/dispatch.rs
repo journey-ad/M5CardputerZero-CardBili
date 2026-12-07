@@ -5,13 +5,12 @@ use super::{Dir, DirectionHold, InputEvent, Key};
 
 impl App {
     // 播放页按键帽上印的媒体图标处理：Q 暂停、W/E 快退/快进、A 静音、S/D 音量减/加
-    // 其他页面或弹窗打开时 W 为上方向；返回 None 表示丢弃该按键
+    // 其他页面或弹窗打开时 W/E/S/D 按各自原始键处理；返回 None 表示丢弃该按键
     pub(in crate::app) fn resolve_key(&self, key: Key, is_release: bool) -> Option<Key> {
         let media = self.nav.page == Page::Player && self.active_overlay().is_none();
         if !media {
             return match key {
-                Key::Char('w') => Some(Key::Dir(Dir::Up)),
-                Key::Char('e' | 'd') if is_release => None,
+                Key::Char('w' | 'e' | 's' | 'd') if is_release => None,
                 _ => Some(key),
             };
         }
@@ -19,6 +18,7 @@ impl App {
         Some(match key {
             Key::Char('q') => Key::Space,
             Key::Char('a') => Key::Mute,
+            Key::Char('s') => Key::Dir(Dir::Down),
             Key::Char('d') => Key::Dir(Dir::Up),
             Key::Char('w' | 'e') if live => return None,
             Key::Char('w') => Key::Dir(Dir::Left),
@@ -30,6 +30,14 @@ impl App {
     pub(in crate::app) fn handle_input(&mut self, event: InputEvent) {
         match event {
             InputEvent::Ui(action) => self.handle_ui_action(action),
+            InputEvent::TextPress { key, ch } => {
+                if self.is_search_typing() {
+                    self.input.last_active = Instant::now();
+                    self.search_text_input(ch);
+                } else if let Some(key) = key {
+                    self.handle_press(key);
+                }
+            }
             #[cfg(any(feature = "desktop", test))]
             InputEvent::Pointer => {
                 self.input.last_active = Instant::now();
@@ -65,6 +73,18 @@ impl App {
             if matches!(key, Key::Slot(2) | Key::Space) {
                 self.finish_recognition();
             }
+            return;
+        }
+        if self.active_overlay().is_none()
+            && self.nav.page == Page::Search
+            && self.search_voice_recording()
+        {
+            if matches!(key, Key::Slot(1) | Key::Space) {
+                self.finish_search_voice();
+            }
+            return;
+        }
+        if self.is_search_typing() {
             return;
         }
         if key == Key::Slot(3) && self.input.danmaku_hold.is_some() {
@@ -217,6 +237,11 @@ impl App {
                 self.input.last_active = now;
                 return;
             }
+            if action == menu::Action::Voice && self.nav.page == Page::Search {
+                self.input.last_active = Instant::now();
+                self.start_search_voice();
+                return;
+            }
             self.input.last_active = Instant::now();
             self.input.back_taps = (0, None);
             self.input.back_hint = false;
@@ -339,6 +364,7 @@ impl App {
             Page::Comments => self.comments_key(key),
             Page::Following => self.following_key(key),
             Page::Favorites => self.favorites_key(key),
+            Page::Search => self.search_key(key),
         }
     }
 }

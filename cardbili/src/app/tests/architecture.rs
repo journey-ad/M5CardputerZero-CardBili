@@ -8,7 +8,7 @@ fn evdev_and_key_helpers_normalize_direction_aliases_and_slots() {
     assert_eq!(evdev::code_key(103), Some(Key::Dir(Dir::Up)));
     assert_eq!(evdev::code_key(33), Some(Key::Dir(Dir::Up)));
     assert_eq!(evdev::code_key(108), Some(Key::Dir(Dir::Down)));
-    assert_eq!(evdev::code_key(31), Some(Key::Dir(Dir::Down)));
+    assert_eq!(evdev::code_key(31), Some(Key::Char('s')));
     assert_eq!(evdev::code_key(45), Some(Key::Dir(Dir::Down)));
     assert_eq!(evdev::code_key(105), Some(Key::Dir(Dir::Left)));
     assert_eq!(evdev::code_key(44), Some(Key::Dir(Dir::Left)));
@@ -20,8 +20,19 @@ fn evdev_and_key_helpers_normalize_direction_aliases_and_slots() {
     assert!(Key::Dir(Dir::Left).tracks_release());
     assert!(Key::Slot(3).tracks_release());
     assert!(Key::Char('w').tracks_release());
+    assert!(Key::Char('s').tracks_release());
     assert!(Key::Char('l').tracks_release());
     assert!(!Key::Enter.tracks_release());
+
+    // 打字态字符映射保留 f/z/x/c/s 原始字母以及 Cardputer 自定义数字键码
+    assert_eq!(evdev::code_text(33, false), Some('f'));
+    assert_eq!(evdev::code_text(33, true), Some('F'));
+    assert_eq!(evdev::code_text(44, false), Some('z'));
+    assert_eq!(evdev::code_text(40, false), Some('4'));
+    assert_eq!(evdev::code_text(52, false), Some('8'));
+    assert_eq!(evdev::code_text(94, false), Some('0'));
+    assert_eq!(evdev::code_text(103, false), None);
+    assert_eq!(evdev::code_text(28, false), None);
 }
 
 #[test]

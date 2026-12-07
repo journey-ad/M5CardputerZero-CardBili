@@ -1312,3 +1312,99 @@ msgstr "Give this video 1 coin?"
 
 msgid "请先在哔哩哔哩创建收藏夹"
 msgstr "Create a favorites folder on Bilibili first"
+
+msgid "搜索"
+msgstr "Search"
+
+msgid "语音"
+msgstr "Voice"
+
+msgid "清空"
+msgstr "Clear"
+
+msgid "排序"
+msgstr "Sort"
+
+msgid "删除"
+msgstr "Delete"
+
+msgid "视频"
+msgstr "Video"
+
+msgid "UP主"
+msgstr "Users"
+
+msgid "综合"
+msgstr "Default"
+
+msgid "最新"
+msgstr "Newest"
+
+msgid "默认"
+msgstr "Default"
+
+msgid "粉丝"
+msgstr "Fans"
+
+msgid "等级"
+msgstr "Level"
+
+msgid "搜索视频"
+msgstr "Search videos"
+
+msgid "搜索 UP 主"
+msgstr "Search users"
+
+msgid "搜索直播"
+msgstr "Search live"
+
+msgid "热搜词"
+msgstr "Trending"
+
+msgid "搜索联想"
+msgstr "Suggestions"
+
+msgid "直达视频 {}"
+msgstr "Open video {}"
+
+msgid "直达 UP 主 UID {}"
+msgstr "Open user UID {}"
+
+msgid "搜索历史"
+msgstr "History"
+
+msgid "大家都在搜"
+msgstr "Trending"
+
+msgid "直达"
+msgstr "Go"
+
+msgid "热"
+msgstr "Hot"
+
+msgid "输入关键词 / BV 号，或按住语音说话"
+msgstr "Type keyword / BV ID, or hold Voice"
+
+msgid "按语音说话，或按上键输入关键词 / BV 号"
+msgstr "Hold Voice, or press Up to type keyword / BV ID"
+
+msgid "排序:"
+msgstr "Sort:"
+
+msgid "搜索中…"
+msgstr "Searching\u2026"
+
+msgid "未找到相关视频"
+msgstr "No videos found"
+
+msgid "未找到相关 UP 主"
+msgstr "No users found"
+
+msgid "未找到相关直播间"
+msgstr "No live rooms found"
+
+msgid "粉丝 {} · {} 投稿"
+msgstr "{} fans · {} videos"
+
+msgid "S  搜索"
+msgstr "S  Search"

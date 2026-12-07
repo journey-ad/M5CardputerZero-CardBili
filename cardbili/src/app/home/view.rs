@@ -3,7 +3,8 @@ use slint::ComponentHandle as _;
 
 impl App {
     pub(in crate::app) fn sync_home(&mut self) {
-        if self.nav.page != Page::Home && self.nav.page != Page::Collection {
+        let search_video = self.nav.page == Page::Search && self.search.is_video_list_active();
+        if self.nav.page != Page::Home && self.nav.page != Page::Collection && !search_video {
             return;
         }
         if self.nav.page == Page::Collection {
@@ -104,6 +105,8 @@ impl App {
         let collection = self.nav.page == Page::Collection;
         let cover_source = if collection {
             CoverSource::Collection
+        } else if search_video {
+            CoverSource::Search
         } else if let Some(source) = list_source(self.nav.tab, self.nav.mine_feed) {
             CoverSource::Feed(source)
         } else {
@@ -138,6 +141,11 @@ impl App {
         }
         let (items, covers) = match cover_source {
             CoverSource::Collection => (&self.collection.items, &self.collection.covers),
+            CoverSource::Search => match self.search.tab {
+                model::SearchTab::Video => (&self.search.videos.items, &self.search.videos.covers),
+                model::SearchTab::Live => (&self.search.live.items, &self.search.live.covers),
+                model::SearchTab::User => return,
+            },
             CoverSource::Feed(source) => (
                 &self.home.feeds[source].items,
                 &self.home.feeds[source].covers,
@@ -163,6 +171,8 @@ impl App {
         let selected = self.nav.sel as usize;
         let dirty = if collection {
             self.collection.dirty
+        } else if search_video {
+            self.search.dirty
         } else {
             self.home.dirty
         };
@@ -256,6 +266,7 @@ impl App {
             (start, end, rows * columns)
         };
 
+        let mut load_more_search = None;
         if collection {
             if !self.collection.loading
                 && self.collection.error.is_empty()
@@ -274,6 +285,8 @@ impl App {
             }
             g_collection.set_loading(self.collection.loading);
             g_collection.set_error(self.collection.error.as_str().into());
+        } else if search_video {
+            load_more_search = Some((selected, visible_count));
         }
 
         // 列表标题跑马灯
@@ -307,6 +320,8 @@ impl App {
             self.home.synced_view = Some(current_view);
             if collection {
                 self.collection.dirty = false;
+            } else if search_video {
+                self.search.dirty = false;
             } else {
                 self.home.dirty = false;
             }
@@ -388,5 +403,10 @@ impl App {
         } else {
             -1
         });
+        if let Some((selected, visible_count)) = load_more_search {
+            let cookies = self.account.cookies.clone();
+            let tx = self.tx.clone();
+            self.maybe_load_more_search_videos(selected, visible_count, cookies, tx);
+        }
     }
 }

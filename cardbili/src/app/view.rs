@@ -113,6 +113,7 @@ impl App {
         self.sync_comments();
         self.sync_following();
         self.sync_favorites();
+        self.sync_search();
     }
 
     pub(super) fn sync_preferences(&mut self) {
@@ -206,6 +207,10 @@ impl App {
                 return [None, None, None, None, Some(menu::Action::Back)];
             }
             Some(ActiveOverlay::Confirm | ActiveOverlay::PlayerMenu) | None => {}
+        }
+
+        if self.nav.page == Page::Search {
+            return self.search_menu_actions();
         }
 
         if self.nav.page == Page::Player && self.playback.session.is_live() {

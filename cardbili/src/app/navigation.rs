@@ -12,6 +12,7 @@ pub(in crate::app) enum NavCommand {
     Login,
     Favorites,
     Following,
+    Search,
     Comments {
         aid: i64,
     },
@@ -172,6 +173,7 @@ impl App {
         self.collection.cover_cancel.cancel();
         self.following.request += 1;
         self.following.cover_cancel.cancel();
+        self.leave_search_page();
         self.overlays.super_chat = overlays::SuperChatModal::default();
         self.ui
             .global::<crate::SuperChat>()
@@ -324,6 +326,9 @@ impl App {
                     self.tx.clone(),
                 );
                 self.load_author_profile();
+            }
+            NavCommand::Search => {
+                self.open_search_page();
             }
             NavCommand::Back | NavCommand::ReturnHome => {}
         }

@@ -3,12 +3,21 @@ use super::input::{Dir, Key};
 use super::navigation::NavCommand;
 
 #[test]
-fn home_physical_keys_request_login_play_and_detail() {
+fn home_physical_keys_request_search_login_play_and_detail() {
     let mut h = Harness::new();
     h.videos(3);
     h.app.nav.sel = 1;
     h.key("5");
+    assert!(matches!(h.app.nav.pending, Some(NavCommand::Search)));
+    h.app.nav.tab = HomeTab::Popular;
+    h.app.nav.pending = None;
+    h.key("5");
+    assert!(matches!(h.app.nav.pending, Some(NavCommand::Search)));
+    h.app.nav.tab = HomeTab::Dynamic;
+    h.app.nav.pending = None;
+    h.key("5");
     assert!(matches!(h.app.nav.pending, Some(NavCommand::Login)));
+    h.app.nav.tab = HomeTab::Recommended;
     h.key("6");
     assert!(matches!(&h.app.nav.pending, Some(NavCommand::Play { bvid, .. }) if bvid == "BV1"));
     h.key("7");
@@ -21,6 +30,7 @@ fn home_physical_keys_request_login_play_and_detail() {
 #[test]
 fn empty_slots_and_empty_lists_leave_requests_unchanged() {
     let mut h = Harness::new();
+    h.app.nav.tab = HomeTab::Dynamic;
     h.app.account.cookies = Some("DedeUserID=1".into());
     for key in ["5", "6", "7"] {
         h.key(key);
@@ -783,6 +793,7 @@ fn player_letter_keys_follow_keycap_media_legends() {
         ("E_UP", Some(Key::Dir(Dir::Right))),
         ("a", Some(Key::Mute)),
         ("s", Some(Key::Dir(Dir::Down))),
+        ("S_UP", Some(Key::Dir(Dir::Down))),
         ("d", Some(Key::Dir(Dir::Up))),
         ("D_UP", Some(Key::Dir(Dir::Up))),
     ] {
@@ -814,9 +825,12 @@ fn player_letter_keys_follow_keycap_media_legends() {
     assert!(h.app.input.direction_hold.is_some());
     h.key("UP_UP");
     assert!(h.app.input.direction_hold.is_none());
-    // 其他页面 W 仍是上方向
+    // 其他页面保留 W/S 原始按键并忽略释放事件
     h.app.nav.page = Page::Home;
-    assert_eq!(h.app.resolve_key(press("w"), true), Some(Key::Dir(Dir::Up)));
+    assert_eq!(h.app.resolve_key(press("w"), false), Some(Key::Char('w')));
+    assert_eq!(h.app.resolve_key(press("w"), true), None);
+    assert_eq!(h.app.resolve_key(press("s"), false), Some(Key::Char('s')));
+    assert_eq!(h.app.resolve_key(press("s"), true), None);
     assert_eq!(h.app.resolve_key(press("q"), false), Some(Key::Char('q')));
     assert_eq!(h.app.resolve_key(press("d"), true), None);
 }
@@ -881,4 +895,247 @@ fn clicking_player_danmaku_button_toggles_danmaku() {
         assert_eq!(h.app.playback.controls.danmaku_enabled, !enabled);
         assert!(h._volume.try_recv().is_err());
     }
+}
+
+#[test]
+fn search_entry_typing_direct_target_and_history_persistence() {
+    let mut h = Harness::new();
+    h.videos(6);
+    h.app.nav.sel = 3;
+    h.key("w");
+    h.key("k");
+    h.key("/");
+    assert_eq!(h.app.nav.sel, 3);
+    assert!(h.app.nav.pending.is_none());
+
+    h.key("s");
+    h.app.navigate();
+    assert_eq!(h.app.nav.page, Page::Search);
+    assert_eq!(h.app.search.phase, search::SearchPhase::Input);
+
+    // 在输入页按上方向键进入打字态，含方向别名与槽位数字的字符均按文本录入
+    h.key("UP");
+    assert_eq!(h.app.search.focus, search::InputFocus::Typing);
+    for ch in "BV1f4567890z".chars() {
+        h.key(&format!("CHAR:{ch}"));
+    }
+    h.sync();
+    assert_eq!(h.app.nav.page, Page::Search);
+    assert_eq!(h.app.search.query, "BV1f4567890z");
+    assert!(h.app.search.suggest_deadline.is_some());
+
+    let input_rows = h.app.ui.global::<crate::Search>().get_input_rows();
+    assert_eq!(input_rows.row_count(), 1);
+    assert_eq!(input_rows.row_data(0).unwrap().badge, "直达");
+
+    h.key("ENTER");
+    assert!(matches!(
+        &h.app.nav.pending,
+        Some(NavCommand::Detail { bvid, .. }) if bvid == "BV1f4567890z"
+    ));
+
+    // 本地搜索历史读写去重与上限
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("search_history.json");
+    let mut hist = Vec::new();
+    for i in 0..25 {
+        search::record_history(&mut hist, &format!("词{i}"));
+    }
+    search::record_history(&mut hist, "词22");
+    assert_eq!(hist.len(), 20);
+    assert_eq!(hist[0], "词22");
+    search::save_history_to(&path, &hist);
+    assert_eq!(search::load_history_from(&path), hist);
+}
+
+#[test]
+fn search_voice_and_results_tabs_sorting_stale_guard_and_back_stack() {
+    use crate::voice::Event;
+
+    let mut h = Harness::new();
+    h.app.request_nav(NavCommand::Search);
+    h.app.navigate();
+    h.app.search.history = vec!["历史A".into()];
+    h.app.search.hotwords = vec!["热词B".into()];
+    h.app.search.hotwords_loaded = true;
+    h.sync();
+    // 跳过 Header 行，选中首条历史并删除
+    assert_eq!(h.app.search.input_sel, 1);
+    h.key("7");
+    assert!(h.app.search.history.is_empty());
+
+    // 未登录按住槽位 1 语音录音，松开后自动去标点并触发搜索
+    h.key("5");
+    assert_eq!(h.app.search.voice_phase, search::SearchVoicePhase::Recording);
+    let req = h.app.search.voice_request;
+    h.app.handle_message(Msg::Voice(req, Event::Started));
+    h.app.handle_message(Msg::Voice(
+        req,
+        Event::Final {
+            text: "Cardputer。".into(),
+        },
+    ));
+    h.key("5_UP");
+    assert_eq!(h.app.search.voice_phase, search::SearchVoicePhase::Finishing);
+    h.app.handle_message(Msg::Voice(
+        req,
+        Event::Ended {
+            reason: "normal".into(),
+        },
+    ));
+    assert_eq!(h.app.search.phase, search::SearchPhase::Results);
+    assert_eq!(h.app.search.submitted, "Cardputer");
+
+    // 过期请求被拦截，当前请求正常写入视频列表
+    let cur_req = h.app.search.request;
+    h.app.handle_message(Msg::SearchVideos(
+        cur_req - 1,
+        1,
+        Ok(model::VideoPage {
+            items: vec![item("BV-stale")],
+            has_more: false,
+            total: None,
+        }),
+    ));
+    assert!(h.app.search.videos.items.is_empty());
+
+    h.app.handle_message(Msg::SearchVideos(
+        cur_req,
+        1,
+        Ok(model::VideoPage {
+            items: vec![item("BV-v1"), item("BV-v2")],
+            has_more: true,
+            total: Some(2),
+        }),
+    ));
+    h.sync();
+    assert_eq!(h.app.search.videos.items.len(), 2);
+
+    // 切换排序后重置视频列表并切换 Tab 到 UP 主与直播
+    h.key("4");
+    assert_eq!(h.app.search.video_order, model::SearchVideoOrder::Click);
+    h.key("TAB");
+    assert_eq!(h.app.search.tab, model::SearchTab::User);
+    let user_req = h.app.search.request;
+    h.app.handle_message(Msg::SearchUsers(
+        user_req,
+        1,
+        Ok(model::SearchUserPage {
+            items: vec![model::SearchUser {
+                owner: model::Owner {
+                    mid: "777".into(),
+                    name: "UP777".into(),
+                },
+                fans: 12000,
+                videos: 8,
+                level: 5,
+                ..Default::default()
+            }],
+            has_more: false,
+        }),
+    ));
+    h.sync();
+    assert_eq!(
+        h.app.ui.global::<crate::Search>().get_user_rows().row_count(),
+        1
+    );
+
+    // 进入 UP 主作品页（需已登录态避免跳转登录页）再返回，搜索页完整恢复状态
+    h.app.account.cookies = Some("DedeUserID=1".into());
+    h.key("ENTER");
+    h.app.navigate();
+    assert_eq!(h.app.nav.page, Page::Collection);
+    h.key("ESC");
+    h.app.navigate();
+    h.sync();
+    assert_eq!(h.app.nav.page, Page::Search);
+    assert_eq!(h.app.search.phase, search::SearchPhase::Results);
+    assert_eq!(h.app.search.tab, model::SearchTab::User);
+    assert_eq!(h.app.search.submitted, "Cardputer");
+    assert_eq!(h.app.search.users.items.len(), 1);
+}
+
+#[test]
+fn search_up_key_enters_typing_at_top_across_input_and_results() {
+    let mut h = Harness::new();
+    h.app.request_nav(NavCommand::Search);
+    h.app.navigate();
+
+    // 输入态空列表直接按上键进入打字态
+    h.key("UP");
+    assert_eq!(h.app.search.phase, search::SearchPhase::Input);
+    assert_eq!(h.app.search.focus, search::InputFocus::Typing);
+    assert!(h.app.input.direction_hold.is_none());
+
+    // 退回浏览态，有历史和热搜时先在列表内上移，到顶后再按上键进入打字态
+    h.key("ESC");
+    assert_eq!(h.app.search.focus, search::InputFocus::Browse);
+    h.app.search.history = vec!["历史1".into(), "历史2".into()];
+    h.app.search.hotwords = vec!["热词1".into()];
+    h.sync();
+    assert_eq!(h.app.search.input_sel, 1);
+    h.key("DOWN");
+    assert_eq!(h.app.search.input_sel, 2);
+    h.key("UP");
+    assert_eq!(h.app.search.input_sel, 1);
+    assert_eq!(h.app.search.focus, search::InputFocus::Browse);
+    h.key("UP");
+    assert_eq!(h.app.search.focus, search::InputFocus::Typing);
+
+    // 视频结果三列布局：第二行按上键仅回到第一行，首行再按上键进入编辑态
+    h.app.search.phase = search::SearchPhase::Results;
+    h.app.search.focus = search::InputFocus::Browse;
+    h.app.search.tab = model::SearchTab::Video;
+    h.app.nav.view = VideoLayout::ThreeColumns;
+    h.app.search.videos.items = (0..5).map(|i| item(&format!("BV{i}"))).collect();
+    h.app.search.videos.covers = vec![None; 5];
+    h.app.nav.sel = 3;
+    h.key("UP");
+    assert_eq!(h.app.search.phase, search::SearchPhase::Results);
+    assert_eq!(h.app.nav.sel, 0);
+    h.key("UP");
+    assert_eq!(h.app.search.phase, search::SearchPhase::Input);
+    assert_eq!(h.app.search.focus, search::InputFocus::Typing);
+    assert!(h.app.input.direction_hold.is_none());
+
+    // 首行第 2 列与空视频结果按上键同样进入编辑态
+    for (items, sel) in [(vec![item("BV0"), item("BV1"), item("BV2")], 2), (vec![], 0)] {
+        h.app.search.phase = search::SearchPhase::Results;
+        h.app.search.focus = search::InputFocus::Browse;
+        h.app.search.tab = model::SearchTab::Video;
+        h.app.search.videos.items = items;
+        h.app.nav.sel = sel;
+        h.key("UP");
+        assert_eq!(h.app.search.phase, search::SearchPhase::Input);
+        assert_eq!(h.app.search.focus, search::InputFocus::Typing);
+    }
+
+    // UP 主结果：非首项上移，首项或空列表按上键进入编辑态
+    h.app.search.phase = search::SearchPhase::Results;
+    h.app.search.focus = search::InputFocus::Browse;
+    h.app.search.tab = model::SearchTab::User;
+    h.app.search.users.items = ["1", "2"]
+        .into_iter()
+        .map(|mid| model::SearchUser {
+            owner: model::Owner {
+                mid: mid.into(),
+                name: format!("UP{mid}"),
+            },
+            ..Default::default()
+        })
+        .collect();
+    h.app.search.users.selection = 1;
+    h.key("UP");
+    assert_eq!(h.app.search.phase, search::SearchPhase::Results);
+    assert_eq!(h.app.search.users.selection, 0);
+    h.key("UP");
+    assert_eq!(h.app.search.phase, search::SearchPhase::Input);
+    assert_eq!(h.app.search.focus, search::InputFocus::Typing);
+
+    h.app.search.phase = search::SearchPhase::Results;
+    h.app.search.focus = search::InputFocus::Browse;
+    h.app.search.users.items.clear();
+    h.key("UP");
+    assert_eq!(h.app.search.phase, search::SearchPhase::Input);
+    assert_eq!(h.app.search.focus, search::InputFocus::Typing);
 }

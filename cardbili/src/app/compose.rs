@@ -200,6 +200,10 @@ impl App {
     }
 
     pub(super) fn voice_event(&mut self, request: u64, event: Event) {
+        if !self.overlays.composer.is_open() && self.nav.page == Page::Search {
+            self.search_voice_event(request, event);
+            return;
+        }
         if request != self.overlays.composer.request
             || !self.overlays.composer.is_open()
             || matches!(self.overlays.composer.phase, Phase::Ready | Phase::Sending)

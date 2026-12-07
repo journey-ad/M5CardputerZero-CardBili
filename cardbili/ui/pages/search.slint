@@ -1,0 +1,171 @@
+import { Text } from "../components/base/text.slint";
+import { Search, Layout, I18n } from "../state.slint";
+import { Theme } from "../theme.slint";
+import { VideoList } from "../components/video/view.slint";
+import { Icon, Icons } from "../components/base/icons.slint";
+
+export component SearchPage inherits Rectangle {
+    width: 100%; height: 100%; background: Theme.bg;
+
+    // 顶部搜索输入栏
+    Rectangle {
+        x: 0px; y: 0px; width: parent.width; height: 24px;
+        background: Theme.surface;
+        Rectangle {
+            x: 6px; y: 3px; width: parent.width - 12px; height: 18px;
+            background: Theme.bg;
+            border-width: 1px;
+            border-radius: 2px;
+            border-color: Search.voice-recording ? Theme.gold : (Search.typing ? Theme.accent : Theme.border);
+            Icon {
+                x: 4px; y: 3px; width: 12px; height: 12px;
+                source: Icons.search;
+                colorize: Search.typing ? Theme.accent : Theme.text-secondary;
+            }
+            Text {
+                x: 20px; y: 0px; width: parent.width - 26px; height: parent.height;
+                text: Search.query == "" && !Search.typing
+                    ? I18n.tr("输入关键词 / BV 号，或按住语音说话")
+                    : Search.query + (Search.typing ? "|" : "");
+                color: Search.query == "" && !Search.typing ? Theme.text-muted : Theme.text-primary;
+                font-size: Search.query == "" && !Search.typing ? Theme.size-sm : Theme.size-md;
+                font-family: Search.query == "" && !Search.typing ? Theme.font-sm : Theme.font-md;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+    }
+
+    // 输入态：语音提示 + 联想 / 历史 / 热搜候选列表
+    if !Search.results-mode && Search.voice-hint != "": Rectangle {
+        x: 6px; y: 25px; width: parent.width - 12px; height: 14px;
+        background: Theme.bg;
+        Text {
+            x: 4px; y: 0px; width: parent.width - 8px; height: parent.height;
+            text: Search.voice-hint;
+            color: Search.voice-recording ? Theme.gold : Theme.accent;
+            font-size: Theme.size-sm; font-family: Theme.font-sm;
+            vertical-alignment: center; overflow: elide;
+        }
+    }
+
+    if !Search.results-mode: Rectangle {
+        x: 0px; y: Search.voice-hint != "" ? 40px : 26px;
+        width: parent.width;
+        height: parent.height - self.y - Layout.bottom-bar-height;
+        for row[index] in Search.input-rows: Rectangle {
+            x: 6px; y: index * 20px; width: parent.width - 12px; height: 19px;
+            background: row.header ? #16233a : (index == Search.input-selected ? Theme.selected-bg : Theme.row-bg);
+            Text {
+                x: 6px; y: 0px;
+                width: row.badge != "" ? parent.width - 46px : parent.width - 12px;
+                height: parent.height;
+                text: row.text;
+                color: row.header ? Theme.accent : (index == Search.input-selected ? Theme.text-primary : Theme.text-body);
+                font-size: row.header ? Theme.size-sm : Theme.size-md;
+                font-family: row.header ? Theme.font-sm : Theme.font-md;
+                vertical-alignment: center; overflow: elide;
+            }
+            if row.badge != "": Text {
+                x: parent.width - 40px; y: 0px; width: 34px; height: parent.height;
+                text: row.badge; color: Theme.gold;
+                font-size: Theme.size-sm; font-family: Theme.font-sm;
+                horizontal-alignment: right; vertical-alignment: center;
+            }
+        }
+        if Search.input-rows.length == 0 && Search.voice-hint == "": Text {
+            x: 10px; y: 0px; width: parent.width - 20px; height: parent.height;
+            text: I18n.tr("按语音说话，或按上键输入关键词 / BV 号");
+            color: Theme.text-secondary;
+            font-size: Theme.size-sm; font-family: Theme.font-sm;
+            wrap: word-wrap; horizontal-alignment: center; vertical-alignment: center;
+        }
+    }
+
+    // 结果态：分类标签 + 排序提示栏
+    if Search.results-mode: Rectangle {
+        x: 0px; y: 24px; width: parent.width; height: 18px;
+        background: Theme.surface;
+        property <[string]> tabs: [I18n.tr("视频"), I18n.tr("UP主"), I18n.tr("直播")];
+        for name[index] in self.tabs: Rectangle {
+            x: 6px + index * 50px; y: 1px; width: 48px; height: 16px;
+            background: Search.active-tab == index ? #1d3a6b : transparent;
+            border-radius: 2px;
+            Text {
+                width: parent.width; height: parent.height;
+                text: name;
+                color: Search.active-tab == index ? Theme.accent : #7d8798;
+                font-size: Theme.size-sm; font-family: Theme.font-sm;
+                horizontal-alignment: center; vertical-alignment: center;
+            }
+        }
+        if Search.show-order: Text {
+            x: parent.width - 144px; y: 0px; width: 136px; height: parent.height;
+            text: I18n.tr("排序:") + " " + Search.order-label;
+            color: Theme.text-secondary;
+            font-size: Theme.size-sm; font-family: Theme.font-sm;
+            horizontal-alignment: right; vertical-alignment: center; overflow: elide;
+        }
+    }
+
+    // 视频 / 直播结果（复用 VideoList）
+    if Search.results-mode && Search.active-tab != 1: Rectangle {
+        x: 0px; y: Layout.video-y; width: Layout.video-width; height: Layout.video-height;
+        videos := VideoList {
+            x: 0px; y: 0px; width: parent.width; height: parent.height;
+        }
+        if videos.empty: Text {
+            x: 8px; y: 0px; width: parent.width - 16px; height: parent.height;
+            text: Search.loading ? I18n.tr("搜索中…") : (Search.error != "" ? Search.error : Search.empty-text);
+            color: Theme.text-secondary; font-size: Theme.size-md; wrap: word-wrap;
+            horizontal-alignment: center; vertical-alignment: center;
+        }
+    }
+
+    // UP 主结果
+    if Search.results-mode && Search.active-tab == 1: Rectangle {
+        x: 0px; y: Layout.video-y; width: Layout.video-width; height: Layout.video-height;
+        for user[index] in Search.user-rows: Rectangle {
+            x: 6px; y: 2px + index * 35px; width: parent.width - 12px; height: 32px;
+            background: index == Search.user-selected ? Theme.selected-bg : Theme.row-bg;
+            Image {
+                x: 3px; y: 3px; width: 26px; height: 26px;
+                source: user.avatar; image-fit: cover; visible: user.has-avatar;
+            }
+            Icon {
+                x: 8px; y: 8px; width: 16px; height: 16px;
+                source: Icons.user; colorize: Theme.accent; visible: !user.has-avatar;
+            }
+            HorizontalLayout {
+                x: 33px; y: 1px; width: parent.width - 52px; height: 17px;
+                spacing: 4px; alignment: start;
+                Text {
+                    max-width: parent.width - 34px; text: user.user;
+                    color: Theme.text-primary; font-size: Theme.size-md;
+                    overflow: elide; vertical-alignment: center;
+                }
+                if user.level != "": Text {
+                    text: user.level; color: Theme.gold; font-size: Theme.size-sm;
+                    font-family: Theme.font-sm; vertical-alignment: center;
+                }
+            }
+            Text {
+                x: 33px; y: 17px; width: parent.width - 52px; height: 14px;
+                text: user.text; color: Theme.text-muted;
+                font-size: Theme.size-sm; font-family: Theme.font-sm;
+                vertical-alignment: center; overflow: elide;
+            }
+            Icon { x: parent.width - 16px; y: 10px; source: Icons.right; colorize: Theme.icon-muted; }
+        }
+        if Search.user-rows.length == 0 || Search.error != "": Rectangle {
+            x: 8px; y: Search.user-rows.length == 0 ? 32px : 74px;
+            width: parent.width - 16px; height: 32px; background: Theme.bg;
+            Text {
+                width: parent.width; height: parent.height;
+                text: Search.error != "" ? Search.error : (Search.loading ? I18n.tr("搜索中…") : Search.empty-text);
+                color: Theme.text-secondary; font-size: Theme.size-sm; font-family: Theme.font-sm;
+                wrap: word-wrap; horizontal-alignment: center; vertical-alignment: center;
+            }
+        }
+    }
+}

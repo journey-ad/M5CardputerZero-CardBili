@@ -1,5 +1,10 @@
 use crate::net;
 use md5::{Digest, Md5};
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+const MIXIN_TTL: Duration = Duration::from_secs(1800);
+static MIXIN_CACHE: Mutex<Option<(Instant, String)>> = Mutex::new(None);
 
 const MIXIN_TAB: [usize; 32] = [
     46, 47, 18, 2, 53, 8, 23, 32, 15, 50, 10, 31, 58, 3, 45, 35, 27, 43, 5, 49, 33, 9, 42, 19, 29,
@@ -21,6 +26,14 @@ pub fn mixin_key(img: &str, sub: &str) -> String {
 }
 
 pub fn fetch_mixin() -> Result<String, String> {
+    {
+        let guard = MIXIN_CACHE.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((fetched_at, mixin)) = guard.as_ref() {
+            if fetched_at.elapsed() < MIXIN_TTL {
+                return Ok(mixin.clone());
+            }
+        }
+    }
     let v = net::get_json("https://api.bilibili.com/x/web-interface/nav", None)?;
     let wi = &v["data"]["wbi_img"];
     let img = wi["img_url"]
@@ -29,7 +42,9 @@ pub fn fetch_mixin() -> Result<String, String> {
     let sub = wi["sub_url"]
         .as_str()
         .ok_or(crate::i18n::tr("签名信息不完整\n缺少 sub_url"))?;
-    Ok(mixin_key(img, sub))
+    let mixin = mixin_key(img, sub);
+    *MIXIN_CACHE.lock().unwrap_or_else(|e| e.into_inner()) = Some((Instant::now(), mixin.clone()));
+    Ok(mixin)
 }
 
 /// 对 params 做 WBI 签名，返回带 wts/w_rid 的新参数表

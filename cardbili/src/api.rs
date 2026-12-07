@@ -6,6 +6,7 @@ pub mod feed;
 pub mod live;
 pub mod playback;
 pub mod posting;
+pub mod search;
 pub mod sections;
 pub mod subtitle;
 pub mod translate;

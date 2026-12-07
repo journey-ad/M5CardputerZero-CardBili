@@ -210,6 +210,7 @@ pub(super) struct App {
     pub(super) collection: CollectionState,
     pub(super) following: following::FollowingState,
     pub(super) favorites: favorites::Favorites,
+    pub(super) search: search::SearchState,
     pub(super) status: StatusState,
     pub(super) marquee_time: f64,
     pub(super) last_tick: Instant,
@@ -355,6 +356,7 @@ impl App {
             collection: CollectionState::default(),
             following: following::FollowingState::default(),
             favorites: favorites::Favorites::default(),
+            search: search::SearchState::default(),
             status: StatusState {
                 text: crate::i18n::tr("加载中…").into(),
                 detail: String::new(),
