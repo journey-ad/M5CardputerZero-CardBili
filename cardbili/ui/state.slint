@@ -53,10 +53,15 @@ export global Status {
 export global Meta {
     in-out property <string> about-text: "";
     in-out property <length> about-content-h: 0px;
-    // 页签每格约 53px（含图标），英文使用专门短词
-    in-out property <[string]> tab-names: I18n.lang == 0
-        ? ["推荐", "热门", "动态", "直播", "我的", "设置"]
-        : ["Home", "Hot", "Feed", "Live", "Me", "Prefs"];
+    // 页签每格约 53px（含图标），按 I18n.lang 索引各语言短词表
+    private property <[[string]]> tab-name-table: [
+        ["推荐", "热门", "动态", "直播", "我的", "设置"],
+        ["推薦", "熱門", "動態", "直播", "我的", "設定"],
+        ["Home", "Hot", "Feed", "Live", "Me", "Prefs"],
+        ["推奨", "人気", "動的", "配信", "マイ", "設定"],
+        ["추천", "인기", "동적", "방송", "마이", "설정"],
+    ];
+    in-out property <[string]> tab-names: self.tab-name-table[min(max(I18n.lang, 0), self.tab-name-table.length - 1)];
     in-out property <length> tab-label-max-width: 0px;
     in-out property <string> version: "";
     in-out property <length> about-scroll: 0px;

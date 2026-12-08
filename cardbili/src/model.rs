@@ -353,8 +353,10 @@ pub fn dur_of(v: &serde_json::Value) -> f64 {
 }
 
 pub fn fmt_num(n: i64) -> String {
-    // 英文使用 K / M / B，阈值与中文一致：一万以下显示完整数字
-    if crate::i18n::current() == crate::i18n::Language::En {
+    use crate::i18n::Language;
+    let lang = crate::i18n::current();
+    // 英文使用 K / M / B，阈值与中日韩一致：一万以下显示完整数字
+    if lang == Language::En {
         // 三位整数时不再带小数：12.3K、469K、120M
         let short = |value: f64, unit: &str| {
             if value >= 100.0 {
@@ -373,10 +375,17 @@ pub fn fmt_num(n: i64) -> String {
             n.to_string()
         };
     }
+    let (unit_10k, unit_100m) = match lang {
+        Language::ZhHans => ("万", "亿"),
+        Language::ZhHant => ("萬", "億"),
+        Language::Ja => ("万", "億"),
+        Language::Ko => ("만", "억"),
+        Language::En => unreachable!(),
+    };
     if n >= 100_000_000 {
-        format!("{:.1}亿", n as f64 / 1e8)
+        format!("{:.1}{unit_100m}", n as f64 / 1e8)
     } else if n >= 10_000 {
-        format!("{:.1}万", n as f64 / 1e4)
+        format!("{:.1}{unit_10k}", n as f64 / 1e4)
     } else {
         n.to_string()
     }
@@ -384,7 +393,7 @@ pub fn fmt_num(n: i64) -> String {
 
 /// 接口直接返回的计数文本（如 "46.9万"）按当前语言重新格式化；无法识别时原样返回
 pub fn localize_count(text: &str) -> String {
-    if crate::i18n::current() == crate::i18n::Language::Zh {
+    if crate::i18n::current() == crate::i18n::Language::ZhHans {
         return text.to_string();
     }
     let (number, scale) = if let Some(n) = text.strip_suffix('亿') {
@@ -462,10 +471,12 @@ fn history_day_label_at(ts: i64, now: i64) -> String {
         1 => crate::i18n::tr("昨天").into(),
         _ => {
             let (year, month, date) = civil_from_days(day);
-            if crate::i18n::current() == crate::i18n::Language::En {
-                format!("{} {}, {}", MONTHS_EN[(month as usize).clamp(1, 12) - 1], date, year)
-            } else {
-                format!("{}年{}月{}日", year, month, date)
+            match crate::i18n::current() {
+                crate::i18n::Language::En => {
+                    format!("{} {}, {}", MONTHS_EN[(month as usize).clamp(1, 12) - 1], date, year)
+                }
+                crate::i18n::Language::Ko => format!("{}년 {}월 {}일", year, month, date),
+                _ => format!("{}年{}月{}日", year, month, date),
             }
         }
     }

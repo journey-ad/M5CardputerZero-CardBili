@@ -9,7 +9,7 @@ FONTS = Path(__file__).resolve().parents[1] / "cardbili" / "fonts"
 SOURCE = FONTS / "fusion8-full.ttf"
 OUTPUT = FONTS / "fusion8.ttf"
 # 8px 只用于播放器时间、"弹"标记、卡片统计与观看时间
-CHARS = "".join(chr(code) for code in range(0x20, 0x7F)) + "万亿今天昨年月日位已看完弹"
+CHARS = "".join(chr(code) for code in range(0x20, 0x7F)) + "万亿萬億만억今天昨年月日位已看完弹彈弾탄視聴済시청완료오늘어제년월일"
 
 font = TTFont(SOURCE)
 options = subset.Options()

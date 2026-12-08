@@ -30,9 +30,12 @@ pub fn install_notifier(tx: Sender<crate::Msg>) {
         .notifier = Some(tx);
 }
 
-/// 英文界面的列表与详情标题共用播放标题缓存
+/// 列表与详情标题共用播放标题缓存
 pub fn display(title: &str) -> String {
-    if crate::i18n::current() == crate::i18n::Language::Zh {
+    if matches!(
+        crate::i18n::current(),
+        crate::i18n::Language::ZhHans | crate::i18n::Language::ZhHant
+    ) {
         return title.to_string();
     }
     display_playback(title)
@@ -40,14 +43,23 @@ pub fn display(title: &str) -> String {
 
 /// 未命中的标题先显示原文，后台按目标语言合并请求
 pub fn display_playback(title: &str) -> String {
-    let has_cjk = title
+    use crate::i18n::Language;
+    let has_han = title
         .chars()
         .any(|c| ('\u{4e00}'..='\u{9fff}').contains(&c));
+    let has_kana = title
+        .chars()
+        .any(|c| ('\u{3040}'..='\u{30ff}').contains(&c));
+    let has_hangul = title
+        .chars()
+        .any(|c| ('\u{ac00}'..='\u{d7a3}').contains(&c));
+    let has_latin = title.chars().any(|c| c.is_ascii_alphabetic());
     let target = match crate::i18n::current() {
-        crate::i18n::Language::En if has_cjk => "en",
-        crate::i18n::Language::Zh if !has_cjk && title.chars().any(|c| c.is_ascii_alphabetic()) => {
-            "zh"
-        }
+        Language::En if has_han || has_kana || has_hangul => "en",
+        Language::Ja if !has_kana && (has_han || has_latin) => "ja",
+        Language::Ko if !has_hangul && (has_han || has_kana || has_latin) => "ko",
+        Language::ZhHans if !has_han && has_latin => "zh-Hans",
+        Language::ZhHant if !has_han && has_latin => "zh-Hant",
         _ => return title.to_string(),
     };
     let mut state = STATE.lock().unwrap_or_else(|e| e.into_inner());
@@ -104,7 +116,7 @@ fn work() {
             });
             (titles, target, state.provider)
         };
-        let source = if target == "en" { "zh" } else { "en" };
+        let source = "auto";
         let translated = match translate::translate_batch(provider, &titles, source, target) {
             Ok(lines) => {
                 crate::diagnostics::write(format_args!("[标题] 批量翻译 {} 条", titles.len()));

@@ -89,10 +89,17 @@ fn google(text: &str, from: &str, to: &str) -> Result<String, String> {
 fn bing(text: &str, from: &str, to: &str) -> Result<String, String> {
     let token = net::get("https://edge.microsoft.com/translate/auth", None)?;
     let token = token.trim().to_string();
-    let url = format!(
-        "https://api-edge.cognitive.microsofttranslator.com/translate?from={}&to={}&api-version=3.0",
-        from, to
-    );
+    let url = if from == "auto" {
+        format!(
+            "https://api-edge.cognitive.microsofttranslator.com/translate?to={}&api-version=3.0",
+            to
+        )
+    } else {
+        format!(
+            "https://api-edge.cognitive.microsofttranslator.com/translate?from={}&to={}&api-version=3.0",
+            from, to
+        )
+    };
     let payload = serde_json::json!([{ "Text": text }]).to_string();
     let body = net::post_json_bearer(&url, &token, &payload)?;
     let v: Value =

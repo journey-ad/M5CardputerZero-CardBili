@@ -38,7 +38,7 @@ impl Default for Settings {
             cdn: "backup".into(),
             pixel_optimize: false,
             scale_algorithm: ScaleAlgorithm::Area,
-            language: crate::i18n::Language::Zh,
+            language: crate::i18n::Language::ZhHans,
             translate_provider: crate::api::translate::Provider::default(),
             voice_backend: crate::voice::Backend::default(),
             voice_punctuation: crate::voice::Punctuation::default(),

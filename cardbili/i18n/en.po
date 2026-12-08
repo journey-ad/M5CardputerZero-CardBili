@@ -1367,7 +1367,7 @@ msgstr "Suggestions"
 msgid "直达视频 {}"
 msgstr "Open video {}"
 
-msgid "直达 UP 主 UID {}"
+msgid "直达UP主 UID {}"
 msgstr "Open user UID {}"
 
 msgid "搜索历史"

@@ -14,82 +14,118 @@ use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::OnceLock;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "lowercase")]
 pub enum Language {
     /// 简体中文，即源码原文
     #[default]
-    Zh,
+    #[serde(rename = "zh-hans")]
+    ZhHans,
+    /// 繁体中文
+    #[serde(rename = "zh-hant")]
+    ZhHant,
+    /// 英文
+    #[serde(rename = "en")]
     En,
+    /// 日语
+    #[serde(rename = "ja")]
+    Ja,
+    /// 韩语
+    #[serde(rename = "ko")]
+    Ko,
 }
 
 impl Language {
-    pub const ALL: [Self; 2] = [Self::Zh, Self::En];
+    pub const ALL: [Self; 5] = [Self::ZhHans, Self::ZhHant, Self::En, Self::Ja, Self::Ko];
 
     pub fn index(self) -> i32 {
         match self {
-            Self::Zh => 0,
-            Self::En => 1,
+            Self::ZhHans => 0,
+            Self::ZhHant => 1,
+            Self::En => 2,
+            Self::Ja => 3,
+            Self::Ko => 4,
         }
+    }
+
+    pub fn from_index(index: i32) -> Self {
+        Self::ALL[index.clamp(0, Self::ALL.len() as i32 - 1) as usize]
     }
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Zh => tr("简体中文"),
-            Self::En => tr("English"),
+            Self::ZhHans => "简体中文",
+            Self::ZhHant => "繁體中文",
+            Self::En => "English",
+            Self::Ja => "日本語",
+            Self::Ko => "한국어",
         }
     }
 
     pub fn cycle(self, step: i32) -> Self {
-        let index = Self::ALL.iter().position(|item| *item == self).unwrap_or(0) as i32;
-        Self::ALL[(index + step).rem_euclid(Self::ALL.len() as i32) as usize]
+        Self::from_index((self.index() + step).rem_euclid(Self::ALL.len() as i32))
     }
 
-    /// `CARDBILI_LANG=en` / `zh` 覆盖设置，便于调试与截图
-    pub fn from_env() -> Option<Self> {
-        let value = std::env::var("CARDBILI_LANG").ok()?;
-        let value = value.to_ascii_lowercase();
-        if value.starts_with("en") {
+    pub fn parse(value: &str) -> Option<Self> {
+        let lower = value.trim().to_ascii_lowercase();
+        if matches!(lower.as_str(), "zh-hant" | "zh_hant") {
+            Some(Self::ZhHant)
+        } else if matches!(lower.as_str(), "zh-hans" | "zh_hans" | "zh") {
+            Some(Self::ZhHans)
+        } else if lower == "en" || lower.starts_with("en-") || lower.starts_with("en_") {
             Some(Self::En)
-        } else if value.starts_with("zh") {
-            Some(Self::Zh)
+        } else if lower == "ja" || lower.starts_with("ja-") || lower.starts_with("ja_") {
+            Some(Self::Ja)
+        } else if lower == "ko" || lower.starts_with("ko-") || lower.starts_with("ko_") {
+            Some(Self::Ko)
         } else {
             None
         }
     }
+
+    /// `CARDBILI_LANG=zh-hans|zh-hant|en|ja|ko` 覆盖设置，便于调试与截图
+    pub fn from_env() -> Option<Self> {
+        let value = std::env::var("CARDBILI_LANG").ok()?;
+        Self::parse(&value)
+    }
 }
 
-// 未知取值回退为中文，而不是让整个设置文件读取失败
+// 未知取值回退为简体中文，而不是让整个设置文件读取失败
 impl<'de> Deserialize<'de> for Language {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let value = String::deserialize(deserializer).unwrap_or_default();
-        Ok(if value.eq_ignore_ascii_case("en") { Self::En } else { Self::Zh })
+        Ok(Self::parse(&value).unwrap_or(Self::ZhHans))
     }
 }
 
 static CURRENT: AtomicU8 = AtomicU8::new(0);
 
 pub fn set(language: Language) {
-    CURRENT.store(language as u8, Ordering::Relaxed);
+    CURRENT.store(language.index() as u8, Ordering::Relaxed);
 }
 
 pub fn current() -> Language {
-    match CURRENT.load(Ordering::Relaxed) {
-        1 => Language::En,
-        _ => Language::Zh,
+    Language::from_index(CURRENT.load(Ordering::Relaxed) as i32)
+}
+
+fn catalog(language: Language) -> Option<&'static HashMap<String, String>> {
+    static ZH_HANT: OnceLock<HashMap<String, String>> = OnceLock::new();
+    static EN: OnceLock<HashMap<String, String>> = OnceLock::new();
+    static JA: OnceLock<HashMap<String, String>> = OnceLock::new();
+    static KO: OnceLock<HashMap<String, String>> = OnceLock::new();
+    match language {
+        Language::ZhHans => None,
+        Language::ZhHant => Some(ZH_HANT.get_or_init(|| parse_po(include_str!("../i18n/zh-hant.po")))),
+        Language::En => Some(EN.get_or_init(|| parse_po(include_str!("../i18n/en.po")))),
+        Language::Ja => Some(JA.get_or_init(|| parse_po(include_str!("../i18n/ja.po")))),
+        Language::Ko => Some(KO.get_or_init(|| parse_po(include_str!("../i18n/ko.po")))),
     }
 }
 
-fn english() -> &'static HashMap<String, String> {
-    static CATALOG: OnceLock<HashMap<String, String>> = OnceLock::new();
-    CATALOG.get_or_init(|| parse_po(include_str!("../i18n/en.po")))
-}
-
-/// 当前语言下的文案；中文或未翻译时原样返回
+/// 当前语言下的文案；简体中文或未翻译时原样返回
 pub fn tr(text: &str) -> &str {
-    if current() == Language::Zh {
-        return text;
-    }
-    english().get(text).map(String::as_str).unwrap_or(text)
+    catalog(current())
+        .and_then(|map| map.get(text))
+        .map(String::as_str)
+        .unwrap_or(text)
 }
 
 /// 先翻译模板，再按顺序替换其中的 `{}`。不同语言的语序可能不同，
@@ -224,8 +260,51 @@ mod tests {
     #[test]
     fn every_english_entry_keeps_its_placeholders() {
         // 译文与原文的 {} 数量必须一致，否则 trf 会丢参数或留下 {}
-        for (id, text) in english() {
-            assert_eq!(id.matches("{}").count(), text.matches("{}").count(), "{id} -> {text}");
+        let base_keys: std::collections::HashSet<&String> =
+            catalog(Language::En).unwrap().keys().collect();
+        for lang in [Language::ZhHant, Language::En, Language::Ja, Language::Ko] {
+            let map = catalog(lang).unwrap();
+            let keys: std::collections::HashSet<&String> = map.keys().collect();
+            assert_eq!(keys, base_keys, "msgid mismatch for {lang:?}");
+            for (id, text) in map {
+                assert_eq!(id.matches("{}").count(), text.matches("{}").count(), "{lang:?}: {id} -> {text}");
+            }
         }
+    }
+
+    #[test]
+    fn language_indices_parse_and_serde_round_trip() {
+        for (idx, (lang, code)) in [
+            (Language::ZhHans, "zh-hans"),
+            (Language::ZhHant, "zh-hant"),
+            (Language::En, "en"),
+            (Language::Ja, "ja"),
+            (Language::Ko, "ko"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            assert_eq!(lang.index(), idx as i32);
+            assert_eq!(Language::from_index(idx as i32), lang);
+            assert_eq!(lang.cycle(5), lang);
+            assert_eq!(Language::parse(code), Some(lang));
+            assert_eq!(
+                serde_json::to_value(lang).unwrap(),
+                serde_json::json!(code)
+            );
+            assert_eq!(
+                serde_json::from_value::<Language>(serde_json::json!(code)).unwrap(),
+                lang
+            );
+        }
+        assert_eq!(Language::from_index(-1), Language::ZhHans);
+        assert_eq!(Language::from_index(99), Language::Ko);
+        assert_eq!(Language::parse("zh"), Some(Language::ZhHans));
+        assert_eq!(Language::parse("ZH_HANT"), Some(Language::ZhHant));
+        assert_eq!(Language::parse("en-US"), Some(Language::En));
+        assert_eq!(Language::parse("ja-JP"), Some(Language::Ja));
+        assert_eq!(Language::parse("ko_KR"), Some(Language::Ko));
+        assert_eq!(Language::parse("zh-tw"), None);
+        assert_eq!(Language::parse("unknown"), None);
     }
 }

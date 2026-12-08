@@ -75,7 +75,7 @@ fn dates_use_utc_plus_eight_at_midnight() {
 
 #[test]
 fn history_labels_follow_local_calendar_days() {
-    crate::i18n::with_language_guard(crate::i18n::Language::Zh, || {
+    crate::i18n::with_language_guard(crate::i18n::Language::ZhHans, || {
         let midnight = 1709136000;
         for (timestamp, time, label) in [
             (midnight, "今天 00:00", "今天"),
@@ -91,6 +91,10 @@ fn history_labels_follow_local_calendar_days() {
         let new_year_noon = 1704081600; // 2024-01-01 12:00:00 UTC+8
         assert_eq!(watch_time_at(1704038340, new_year_noon), "昨天 23:59");
         assert_eq!(watch_time_at(1703951940, new_year_noon), "2023-12-30 23:59");
+        crate::i18n::set(crate::i18n::Language::Ko);
+        assert_eq!(history_day_label_at(midnight - 86401, midnight), "2024년 2월 27일");
+        crate::i18n::set(crate::i18n::Language::Ja);
+        assert_eq!(history_day_label_at(midnight - 86401, midnight), "2024年2月27日");
     });
 }
 
@@ -102,7 +106,18 @@ fn server_counts_follow_the_language() {
         assert_eq!(localize_count("998"), "998");
         assert_eq!(localize_count("直播中"), "直播中");
         assert_eq!(fmt_num(12_345), "12.3K");
-        crate::i18n::set(crate::i18n::Language::Zh);
+        crate::i18n::set(crate::i18n::Language::ZhHant);
+        assert_eq!(localize_count("46.9万"), "46.9萬");
+        assert_eq!(localize_count("1.2亿"), "1.2億");
+        assert_eq!(fmt_num(12_345), "1.2萬");
+        crate::i18n::set(crate::i18n::Language::Ja);
+        assert_eq!(localize_count("46.9万"), "46.9万");
+        assert_eq!(localize_count("1.2亿"), "1.2億");
+        crate::i18n::set(crate::i18n::Language::Ko);
+        assert_eq!(localize_count("46.9万"), "46.9만");
+        assert_eq!(localize_count("1.2亿"), "1.2억");
+        assert_eq!(fmt_num(12_345), "1.2만");
+        crate::i18n::set(crate::i18n::Language::ZhHans);
         assert_eq!(localize_count("46.9万"), "46.9万");
         assert_eq!(fmt_num(12_345), "1.2万");
     });

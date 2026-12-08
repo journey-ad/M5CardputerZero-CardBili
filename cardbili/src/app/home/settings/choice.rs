@@ -87,7 +87,7 @@ impl App {
                     .set_color_emoji(self.settings.color_emoji);
             }
             SettingsItem::Language => {
-                let language = Language::Zh.cycle(selected);
+                let language = Language::from_index(selected);
                 self.settings.language = language;
                 crate::app::set_language(&self.ui, language);
                 // 底栏文案按动作缓存，切换语言后重新生成

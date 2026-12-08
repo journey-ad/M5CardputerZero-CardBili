@@ -52,7 +52,7 @@ pub(in crate::app) fn video_row(item: &model::Item) -> VideoRow {
 pub(in crate::app) fn compact_card_count(value: &str) -> slint::SharedString {
     if let Some((whole, fraction)) = value.split_once('.') {
         let unit = fraction.chars().last();
-        if whole.len() >= 3 && matches!(unit, Some('万' | '亿')) {
+        if whole.len() >= 3 && matches!(unit, Some('万' | '亿' | '萬' | '億' | '만' | '억')) {
             return format!("{}{}", whole, unit.unwrap()).into();
         }
     }

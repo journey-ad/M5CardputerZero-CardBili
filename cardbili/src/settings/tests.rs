@@ -26,11 +26,25 @@ fn settings_round_trip_preserves_every_field() {
         "list_view": 0, "danmaku_enabled": false, "danmaku_opacity": 40,
         "menu_position": 2, "record_history": false, "debug_log": true,
         "color_emoji": false, "cdn": "ali", "pixel_optimize": true,
-        "scale_algorithm": 4, "language": "zh", "translate_provider": 0, "voice_backend": "doubao",
+        "scale_algorithm": 4, "language": "zh-hans", "translate_provider": 0, "voice_backend": "doubao",
         "voice_punctuation": "spaces", "voice_add_spaces": true
     });
     let settings: Settings = serde_json::from_value(value.clone()).unwrap();
     assert_eq!(serde_json::to_value(settings).unwrap(), value);
+
+    // 兼容旧版 "zh" 与新增语言标签序列化
+    let legacy: Settings = serde_json::from_value(json!({"language": "zh"})).unwrap();
+    assert_eq!(legacy.language, crate::i18n::Language::ZhHans);
+    for (code, expected) in [
+        ("zh-hant", crate::i18n::Language::ZhHant),
+        ("en", crate::i18n::Language::En),
+        ("ja", crate::i18n::Language::Ja),
+        ("ko", crate::i18n::Language::Ko),
+    ] {
+        let loaded: Settings = serde_json::from_value(json!({"language": code})).unwrap();
+        assert_eq!(loaded.language, expected);
+        assert_eq!(serde_json::to_value(loaded.language).unwrap(), json!(code));
+    }
 }
 
 #[test]

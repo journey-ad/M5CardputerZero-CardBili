@@ -27,10 +27,28 @@ impl Media {
     }
 }
 
-fn target_language() -> &'static str {
-    match crate::i18n::current() {
-        crate::i18n::Language::Zh => "zh",
-        crate::i18n::Language::En => "en",
+fn pick_language_index<T>(
+    tracks: &[T],
+    lang_of: impl Fn(&T) -> &str,
+    language: crate::i18n::Language,
+) -> Option<usize> {
+    use crate::i18n::Language;
+    let lower = |track: &T| lang_of(track).trim().to_ascii_lowercase();
+    match language {
+        Language::ZhHans => tracks
+            .iter()
+            .position(|track| {
+                let lang = lower(track);
+                lang.starts_with("zh-hans") || (lang.starts_with("zh") && !lang.contains("hant"))
+            })
+            .or_else(|| tracks.iter().position(|track| lower(track).starts_with("zh"))),
+        Language::ZhHant => tracks
+            .iter()
+            .position(|track| lower(track).starts_with("zh-hant"))
+            .or_else(|| tracks.iter().position(|track| lower(track).starts_with("zh"))),
+        Language::En => tracks.iter().position(|track| lower(track).starts_with("en")),
+        Language::Ja => tracks.iter().position(|track| lower(track).starts_with("ja")),
+        Language::Ko => tracks.iter().position(|track| lower(track).starts_with("ko")),
     }
 }
 
@@ -114,9 +132,7 @@ impl App {
             }
         };
         crate::diagnostics::write(format_args!("[字幕] 轨道={}", tracks.len()));
-        let selected = tracks
-            .iter()
-            .position(|track| track.lan.to_lowercase().starts_with(target_language()))
+        let selected = pick_language_index(&tracks, |track| &track.lan, crate::i18n::current())
             .or_else(|| tracks.iter().position(|track| track.is_ai))
             .map(|index| index as i32 + 1)
             .unwrap_or(0);
@@ -254,14 +270,20 @@ impl App {
                 return;
             };
             let index = if label == 0 {
-                let Some(index) = vod.media.audio_tracks.iter().position(|track| {
-                    track.production_type == 2
-                        && track.lang.to_lowercase().starts_with(target_language())
-                }) else {
+                let ai_tracks: Vec<(usize, &model::AudioTrack)> = vod
+                    .media
+                    .audio_tracks
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, track)| track.production_type == 2)
+                    .collect();
+                let Some(pos) =
+                    pick_language_index(&ai_tracks, |(_, track)| &track.lang, crate::i18n::current())
+                else {
                     crate::diagnostics::write(format_args!("[音轨] 无 AI 翻译音轨，保持原声"));
                     return;
                 };
-                index
+                ai_tracks[pos].0
             } else {
                 (label - 1) as usize
             };
