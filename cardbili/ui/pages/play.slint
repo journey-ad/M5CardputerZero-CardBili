@@ -19,7 +19,13 @@ component MenuEntry inherits Rectangle {
     in property <bool> cursor: false;
     callback clicked;
     height: 18px;
-    background: cursor ? #33507a : (selected ? #24324a : (touch.has-hover ? #222d40 : transparent));
+    pure function entry-bg(is-cursor: bool, is-selected: bool, hovered: bool) -> color {
+        if is-cursor { return #33507a; }
+        if is-selected { return #24324a; }
+        if hovered { return #222d40; }
+        return #00000000;
+    }
+    background: root.entry-bg(cursor, selected, touch.has-hover);
     Image {
         x: 6px; y: (parent.height - 12px) / 2; width: 12px; height: 12px;
         source: root.icon;

@@ -47,6 +47,12 @@ export global Comments {
 export component CommentList inherits Rectangle {
     width: Comments.list-width;
     height: Comments.content-h;
+    pure function footer-text(loading: bool, has-error: bool, empty: bool) -> string {
+        if loading { return I18n.tr("评论加载中…"); }
+        if has-error { return I18n.tr("评论加载失败，按 R 重试"); }
+        if empty { return I18n.tr("暂无评论"); }
+        return I18n.tr("全部评论已加载完毕");
+    }
     property <length> visible-top: 24px - root.absolute-position.y;
     property <length> list-offset: -root.visible-top + (Nav.page == Page.detail ? Detail.scroll : Comments.scroll);
     changed list-offset => { Comments.list-offset = root.list-offset; }
@@ -93,7 +99,7 @@ export component CommentList inherits Rectangle {
         if Comments.finished && Comments.count > 0: Rectangle { height: 1px; background: Theme.scroll-thumb; }
         if Comments.has-footer: Text {
             height: Comments.text-height;
-            text: Comments.loading ? I18n.tr("评论加载中…") : (Comments.error != "" ? I18n.tr("评论加载失败，按 R 重试") : (Comments.count == 0 ? I18n.tr("暂无评论") : I18n.tr("全部评论已加载完毕")));
+            text: root.footer-text(Comments.loading, Comments.error != "", Comments.count == 0);
             color: Theme.text-muted; font-size: Comments.text-size; font-family: Comments.text-font;
             wrap: word-wrap; horizontal-alignment: center;
         }

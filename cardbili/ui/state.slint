@@ -19,7 +19,13 @@ export global Layout {
     out property <length> bottom-bar-height: 20px;
     out property <length> sidebar-width: Nav.page == Page.home && Preferences.menu-position != MenuPosition.top ? 56px : 0px;
     out property <length> video-x: Preferences.menu-position == MenuPosition.left ? self.sidebar-width : 0px;
-    out property <length> video-y: Nav.page == Page.collection ? 30px : (Nav.page == Page.search ? 42px : (Preferences.menu-position == MenuPosition.top ? 24px : 0px));
+    pure function resolve-video-y(page: Page, menu-pos: MenuPosition) -> length {
+        if page == Page.collection { return 30px; }
+        if page == Page.search { return 42px; }
+        if menu-pos == MenuPosition.top { return 24px; }
+        return 0px;
+    }
+    out property <length> video-y: self.resolve-video-y(Nav.page, Preferences.menu-position);
     out property <length> video-width: self.window-width - self.sidebar-width;
     out property <length> video-height: self.window-height - self.video-y - self.bottom-bar-height;
 }
@@ -269,10 +275,18 @@ export global Player {
         { action: PlayerMenuAction.stats, label: I18n.tr("视频统计信息"), icon: Icons.chart },
     ];
     in-out property <TrackMenu> track-menu: TrackMenu.closed;
-    out property <[string]> track-labels: track-menu == TrackMenu.subtitle ? subtitle-labels : (track-menu == TrackMenu.audio ? audio-labels : favorite-labels);
+    pure function track-index(menu: TrackMenu) -> int {
+        if menu == TrackMenu.subtitle { return 0; }
+        if menu == TrackMenu.audio { return 1; }
+        return 2;
+    }
+    private property <[[string]]> track-label-table: [self.subtitle-labels, self.audio-labels, self.favorite-labels];
+    private property <[string]> track-title-table: [I18n.tr("字幕"), I18n.tr("音轨"), I18n.tr("收藏到")];
+    private property <[image]> track-icon-table: [Icons.captions, Icons.music, Icons.bookmark];
+    out property <[string]> track-labels: self.track-label-table[self.track-index(self.track-menu)];
     out property <int> track-visible-count: min(6, track-labels.length);
-    out property <string> track-title: track-menu == TrackMenu.subtitle ? I18n.tr("字幕") : (track-menu == TrackMenu.audio ? I18n.tr("音轨") : I18n.tr("收藏到"));
-    out property <image> track-icon: track-menu == TrackMenu.subtitle ? Icons.captions : (track-menu == TrackMenu.audio ? Icons.music : Icons.bookmark);
+    out property <string> track-title: self.track-title-table[self.track-index(self.track-menu)];
+    out property <image> track-icon: self.track-icon-table[self.track-index(self.track-menu)];
     in-out property <[StatLine]> stat-head: [];
     in-out property <[StatLine]> stat-tail: [];
     in-out property <[MeterSample]> buffer-samples: [];

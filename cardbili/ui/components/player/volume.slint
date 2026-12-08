@@ -6,7 +6,7 @@ export component VolumePanel inherits Rectangle {
     width: 144px; height: 68px;
     background: #0b0f17ed; border-width: 1px; border-color: #536581;
     property <int> level: Player.volume-muted ? 0 : Player.volume-percent;
-    property <int> steps: self.level == 0 ? 0 : (self.level <= 33 ? 1 : (self.level <= 66 ? 2 : 3));
+    property <int> steps: min(3, Math.floor((max(self.level, 0) + 32) / 33));
     Text {
         x: 0px; y: 4px; width: parent.width; height: 14px;
         text: Player.volume-muted ? I18n.tr("已静音") : I18n.tr("音量");

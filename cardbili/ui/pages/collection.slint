@@ -6,6 +6,12 @@ import { Icon, Icons } from "../components/base/icons.slint";
 
 export component CollectionPage inherits Rectangle {
     width: 100%; height: 100%; background: Theme.bg;
+    pure function empty-text(loading: bool, error: string, is-author: bool, fallback: string) -> string {
+        if loading { return I18n.tr("加载中…"); }
+        if error != "" { return error; }
+        if is-author { return I18n.tr("暂无作品"); }
+        return fallback;
+    }
     header := Rectangle {
         x: 0px; y: 0px; width: parent.width;
         height: Layout.video-y;
@@ -46,7 +52,7 @@ export component CollectionPage inherits Rectangle {
     }
     if videos.empty: Text {
         x: 8px; y: header.height; width: parent.width - 16px; height: videos.height;
-        text: Collection.loading ? I18n.tr("加载中…") : (Collection.error != "" ? Collection.error : (Collection.is-author ? I18n.tr("暂无作品") : Collection.empty));
+        text: root.empty-text(Collection.loading, Collection.error, Collection.is-author, Collection.empty);
         color: Theme.text-secondary; font-size: Theme.size-md; wrap: word-wrap;
         horizontal-alignment: center; vertical-alignment: center;
     }
