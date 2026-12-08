@@ -188,7 +188,7 @@ msgstr "시청 기록"
 
 #: src/api.rs
 msgid "动态"
-msgstr "동적"
+msgstr "피드"
 
 #: src/api.rs
 msgid "视频信息"
@@ -736,7 +736,7 @@ msgstr "선택"
 
 #: src/menu.rs
 msgid "测速"
-msgstr "속도"
+msgstr "측정"
 
 #: src/menu.rs
 msgid "刷新"
@@ -1004,7 +1004,7 @@ msgstr "오른쪽"
 
 #: ui/components/panels/settings.slint
 msgid "视频列表风格"
-msgstr "목록 스타일"
+msgstr "보기 방식"
 
 #: ui/components/panels/settings.slint
 msgid "列表"
@@ -1020,11 +1020,11 @@ msgstr "2열"
 
 #: ui/components/panels/settings.slint
 msgid "弹幕默认开关"
-msgstr "기본 탄막"
+msgstr "탄막 기본 켜기"
 
 #: ui/components/panels/settings.slint
 msgid "弹幕不透明度"
-msgstr "탄막 투명도"
+msgstr "탄막 불투명도"
 
 #: ui/components/panels/settings.slint
 msgid "Emoji样式"
@@ -1065,6 +1065,10 @@ msgstr "화면 설정"
 #: ui/components/panels/settings.slint
 msgid "常规设置"
 msgstr "일반 설정"
+
+#: ui/components/panels/settings.slint
+msgid "语言 / Language"
+msgstr "언어 / Language"
 
 #: ui/components/panels/settings.slint
 msgid "进阶设置"
@@ -1344,7 +1348,7 @@ msgid "默认"
 msgstr "기본"
 
 msgid "粉丝"
-msgstr "팬"
+msgstr "팔로워"
 
 msgid "等级"
 msgstr "레벨"
@@ -1404,7 +1408,7 @@ msgid "未找到相关直播间"
 msgstr "관련 방송이 없음"
 
 msgid "粉丝 {} · {} 投稿"
-msgstr "팬 {} · 영상 {}개"
+msgstr "팔로워 {} · 영상 {}개"
 
 msgid "S  搜索"
 msgstr "S  검색"

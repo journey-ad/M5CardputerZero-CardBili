@@ -64,8 +64,8 @@ export global Meta {
         ["推荐", "热门", "动态", "直播", "我的", "设置"],
         ["推薦", "熱門", "動態", "直播", "我的", "設定"],
         ["Home", "Hot", "Feed", "Live", "Me", "Prefs"],
-        ["推奨", "人気", "動的", "配信", "マイ", "設定"],
-        ["추천", "인기", "동적", "방송", "마이", "설정"],
+        ["推薦", "人気", "新着", "配信", "マイ", "設定"],
+        ["추천", "인기", "피드", "방송", "마이", "설정"],
     ];
     in-out property <[string]> tab-names: self.tab-name-table[min(max(I18n.lang, 0), self.tab-name-table.length - 1)];
     in-out property <length> tab-label-max-width: 0px;

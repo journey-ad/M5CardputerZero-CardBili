@@ -1067,6 +1067,10 @@ msgid "常规设置"
 msgstr "General"
 
 #: ui/components/panels/settings.slint
+msgid "语言 / Language"
+msgstr "Language"
+
+#: ui/components/panels/settings.slint
 msgid "进阶设置"
 msgstr "Advanced"
 
@@ -1257,7 +1261,7 @@ msgid "请先登录后再发送"
 msgstr "Sign in before sending"
 
 msgid "正在开启麦克风…"
-msgstr "Opening microphone\u2026"
+msgstr "Opening microphone…"
 
 msgid "长按识别进行语音输入"
 msgstr "Hold Recognize to speak"
@@ -1269,7 +1273,7 @@ msgid "正在聆听…"
 msgstr "Listening…"
 
 msgid "正在完成识别…"
-msgstr "Finishing recognition\u2026"
+msgstr "Finishing recognition…"
 
 msgid "语音输入失败：{}"
 msgstr "Voice input failed: {}"
@@ -1284,7 +1288,7 @@ msgid "识别完成"
 msgstr "Recognition complete"
 
 msgid "正在发送…"
-msgstr "Sending\u2026"
+msgstr "Sending…"
 
 msgid "发送成功"
 msgstr "Sent"
@@ -1392,7 +1396,7 @@ msgid "排序:"
 msgstr "Sort:"
 
 msgid "搜索中…"
-msgstr "Searching\u2026"
+msgstr "Searching…"
 
 msgid "未找到相关视频"
 msgstr "No videos found"

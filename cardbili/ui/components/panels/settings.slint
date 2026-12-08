@@ -58,7 +58,7 @@ export global SettingsPage {
         {
             title: I18n.tr("常规设置"),
             rows: [
-                { item: SettingsItem.language, label: "语言 / Language", kind: SettingsKind.choice, value: Preferences.language-name },
+                { item: SettingsItem.language, label: I18n.tr("语言 / Language"), kind: SettingsKind.choice, value: Preferences.language-name },
                 { item: SettingsItem.title-translate, label: I18n.tr("标题翻译"), kind: SettingsKind.choice, value: Preferences.translate-provider-name },
                 { item: SettingsItem.record-history, label: I18n.tr("记录播放历史"), kind: SettingsKind.toggle, checked: Preferences.record-history },
                 { item: SettingsItem.cache, label: I18n.tr("缓存占用"), kind: SettingsKind.action, value: Preferences.cache-size },

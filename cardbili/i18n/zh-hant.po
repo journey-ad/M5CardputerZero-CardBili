@@ -1067,6 +1067,10 @@ msgid "常规设置"
 msgstr "一般設定"
 
 #: ui/components/panels/settings.slint
+msgid "语言 / Language"
+msgstr "語言 / Language"
+
+#: ui/components/panels/settings.slint
 msgid "进阶设置"
 msgstr "進階設定"
 

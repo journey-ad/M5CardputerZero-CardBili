@@ -120,12 +120,17 @@ fn catalog(language: Language) -> Option<&'static HashMap<String, String>> {
     }
 }
 
-/// 当前语言下的文案；简体中文或未翻译时原样返回
-pub fn tr(text: &str) -> &str {
-    catalog(current())
+/// 指定语言下的文案；简体中文或未翻译时原样返回
+fn tr_in(language: Language, text: &str) -> &str {
+    catalog(language)
         .and_then(|map| map.get(text))
         .map(String::as_str)
         .unwrap_or(text)
+}
+
+/// 当前语言下的文案；简体中文或未翻译时原样返回
+pub fn tr(text: &str) -> &str {
+    tr_in(current(), text)
 }
 
 /// 先翻译模板，再按顺序替换其中的 `{}`。不同语言的语序可能不同，
@@ -267,8 +272,26 @@ mod tests {
             let keys: std::collections::HashSet<&String> = map.keys().collect();
             assert_eq!(keys, base_keys, "msgid mismatch for {lang:?}");
             for (id, text) in map {
-                assert_eq!(id.matches("{}").count(), text.matches("{}").count(), "{lang:?}: {id} -> {text}");
+                assert_eq!(
+                    id.matches("{}").count(),
+                    text.matches("{}").count(),
+                    "{lang:?}: {id} -> {text}"
+                );
+                assert!(!text.contains(r"\u2026"), "{lang:?}: {id} -> {text}");
             }
+        }
+    }
+
+    #[test]
+    fn language_label_translates_for_every_language() {
+        for (lang, expected) in [
+            (Language::ZhHans, "语言 / Language"),
+            (Language::ZhHant, "語言 / Language"),
+            (Language::En, "Language"),
+            (Language::Ja, "言語 / Language"),
+            (Language::Ko, "언어 / Language"),
+        ] {
+            assert_eq!(tr_in(lang, "语言 / Language"), expected);
         }
     }
 

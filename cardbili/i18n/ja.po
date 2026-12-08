@@ -188,7 +188,7 @@ msgstr "履歴"
 
 #: src/api.rs
 msgid "动态"
-msgstr "フォロー"
+msgstr "新着"
 
 #: src/api.rs
 msgid "视频信息"
@@ -528,7 +528,7 @@ msgstr "確認"
 
 #: src/app.rs
 msgid "播放需要 FFmpeg，请先通过系统包管理器安装"
-msgstr "再生には FFmpeg が必要です。パッケージマネージャで導入してください"
+msgstr "再生には FFmpeg が必要です。パッケージマネージャでインストールしてください"
 
 #: src/cache.rs
 msgid "缓存未命中"
@@ -728,7 +728,7 @@ msgstr "展開後の弾幕データが上限超過"
 
 #: src/menu.rs
 msgid "选集"
-msgstr "選集"
+msgstr "パート"
 
 #: src/menu.rs
 msgid "选择"
@@ -736,7 +736,7 @@ msgstr "選択"
 
 #: src/menu.rs
 msgid "测速"
-msgstr "速度"
+msgstr "計測"
 
 #: src/menu.rs
 msgid "刷新"
@@ -744,7 +744,7 @@ msgstr "更新"
 
 #: src/menu.rs
 msgid "登录"
-msgstr "ﾛｸﾞｲﾝ"
+msgstr "ログイン"
 
 #: src/menu.rs
 msgid "说明"
@@ -756,7 +756,7 @@ msgstr "戻る"
 
 #: src/menu.rs
 msgid "作品"
-msgstr "作品"
+msgstr "投稿"
 
 #: src/menu.rs
 msgid "打开"
@@ -1004,7 +1004,7 @@ msgstr "右側"
 
 #: ui/components/panels/settings.slint
 msgid "视频列表风格"
-msgstr "リスト表示"
+msgstr "表示形式"
 
 #: ui/components/panels/settings.slint
 msgid "列表"
@@ -1067,6 +1067,10 @@ msgid "常规设置"
 msgstr "一般設定"
 
 #: ui/components/panels/settings.slint
+msgid "语言 / Language"
+msgstr "言語 / Language"
+
+#: ui/components/panels/settings.slint
 msgid "进阶设置"
 msgstr "詳細設定"
 
@@ -1112,7 +1116,7 @@ msgstr "端末ビルド"
 
 #: ui/pages/collection.slint
 msgid "暂无作品"
-msgstr "作品なし"
+msgstr "投稿なし"
 
 #: ui/pages/detail.slint
 msgid "视频详情"
@@ -1215,7 +1219,7 @@ msgid "翻译解析失败"
 msgstr "翻訳解析失敗"
 
 msgid "发评论"
-msgstr "ｺﾒ投稿"
+msgstr "コメ投稿"
 
 msgid "发弹幕"
 msgstr "弾幕投稿"
@@ -1260,7 +1264,7 @@ msgid "正在开启麦克风…"
 msgstr "マイク起動中…"
 
 msgid "长按识别进行语音输入"
-msgstr "認識長押しで音声入力"
+msgstr "「認識」長押しで音声入力"
 
 msgid "识别"
 msgstr "認識"
@@ -1323,7 +1327,7 @@ msgid "清空"
 msgstr "消去"
 
 msgid "排序"
-msgstr "並び"
+msgstr "並び順"
 
 msgid "删除"
 msgstr "削除"
@@ -1344,7 +1348,7 @@ msgid "默认"
 msgstr "標準"
 
 msgid "粉丝"
-msgstr "ファン"
+msgstr "フォロワー"
 
 msgid "等级"
 msgstr "Lv"
@@ -1389,7 +1393,7 @@ msgid "按语音说话，或输入关键词 / BV 号"
 msgstr "音声長押し、または検索語・BV を入力"
 
 msgid "排序:"
-msgstr "並び:"
+msgstr "並び順:"
 
 msgid "搜索中…"
 msgstr "検索中…"
@@ -1404,7 +1408,7 @@ msgid "未找到相关直播间"
 msgstr "関連配信が見つかりません"
 
 msgid "粉丝 {} · {} 投稿"
-msgstr "ﾌｧﾝ {} · {} 投稿"
+msgstr "フォロワー {} · {} 投稿"
 
 msgid "S  搜索"
 msgstr "S  検索"
