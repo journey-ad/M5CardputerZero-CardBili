@@ -1111,8 +1111,8 @@ msgid "原创代码"
 msgstr "原創程式碼"
 
 #: ui/pages/about.slint
-msgid "设备构建"
-msgstr "裝置建置"
+msgid "发行版本"
+msgstr "發行版本"
 
 #: ui/pages/collection.slint
 msgid "暂无作品"
