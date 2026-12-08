@@ -25,6 +25,7 @@ impl App {
         });
         self.input.direction_hold = None;
         self.input.return_hold = None;
+        self.input.search_delete_hold = None;
     }
 
     pub(super) fn confirmation_key(&mut self, key: Key) {

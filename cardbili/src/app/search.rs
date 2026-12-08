@@ -345,7 +345,8 @@ impl SearchState {
         self.input_sel = step_non_header(entries, self.input_sel, 0);
         let visible_rows = self.input_visible_rows();
         let max_first = entries.len().saturating_sub(visible_rows);
-        self.input_first = ensure_visible(self.input_first, self.input_sel, visible_rows).min(max_first);
+        self.input_first =
+            ensure_visible(self.input_first, self.input_sel, visible_rows).min(max_first);
         if self.input_sel > 0
             && entries
                 .get(self.input_sel - 1)
@@ -367,12 +368,8 @@ impl SearchState {
         if !self.query.trim().is_empty() {
             if let Some(target) = api::search::parse_direct_target(&self.query) {
                 let label = match &target {
-                    model::DirectTarget::Video(bvid) => {
-                        crate::i18n::trf("直达视频 {}", &[bvid])
-                    }
-                    model::DirectTarget::Author(mid) => {
-                        crate::i18n::trf("直达 UP 主 UID {}", &[mid])
-                    }
+                    model::DirectTarget::Video(bvid) => crate::i18n::trf("直达视频 {}", &[bvid]),
+                    model::DirectTarget::Author(mid) => crate::i18n::trf("直达UP主 UID {}", &[mid]),
                 };
                 entries.push(InputEntry::Direct(target, label));
             }
@@ -507,6 +504,7 @@ impl App {
         }
         self.search.phase = SearchPhase::Input;
         self.search.focus = InputFocus::Browse;
+        self.input.search_delete_hold = None;
         self.search.clear_query();
         self.search.cursor_blink_at = None;
         self.search.edit_origin_query = None;
@@ -592,7 +590,13 @@ impl App {
                 self.settings.menu_position,
             ));
             if !missing.is_empty() {
-                tasks::spawn_covers(CoverSource::Search, request, missing, cancel, self.tx.clone());
+                tasks::spawn_covers(
+                    CoverSource::Search,
+                    request,
+                    missing,
+                    cancel,
+                    self.tx.clone(),
+                );
             }
         } else if self.search.phase == SearchPhase::Results
             && self.search.tab == model::SearchTab::User
@@ -629,12 +633,16 @@ impl App {
             let entries = self.search.input_entries();
             let slot3 = match entries.get(self.search.input_sel) {
                 Some(InputEntry::History(_)) => Some(Action::Delete),
-                _ if !self.search.query.is_empty() || !self.search.history.is_empty() => {
-                    Some(Action::Clear)
-                }
+                _ if !self.search.query.is_empty() => Some(Action::Clear),
                 _ => None,
             };
-            return [None, Some(Action::Input), Some(Action::Voice), slot3, Some(Action::Back)];
+            return [
+                None,
+                Some(Action::Input),
+                Some(Action::Voice),
+                slot3,
+                Some(Action::Back),
+            ];
         }
         match self.search.tab {
             model::SearchTab::Video => [
@@ -660,6 +668,7 @@ impl App {
             return;
         }
         self.input.direction_hold = None;
+        self.input.search_delete_hold = None;
         self.search.phase = SearchPhase::Input;
         self.search.focus = InputFocus::Typing;
         self.search.edit_origin_query = None;
@@ -674,6 +683,7 @@ impl App {
             return;
         }
         self.input.direction_hold = None;
+        self.input.search_delete_hold = None;
         self.search.request += 1;
         self.search.cover_cancel.cancel();
         if self.search.phase == SearchPhase::Results {
@@ -717,27 +727,37 @@ impl App {
         self.search.ui_dirty = true;
     }
 
-    pub(super) fn search_clear_action(&mut self) {
-        if self.nav.page != Page::Search || self.search.phase != SearchPhase::Input {
+    pub(super) fn prompt_clear_search_history(&mut self) {
+        if self.nav.page != Page::Search
+            || self.search.phase != SearchPhase::Input
+            || self.search.focus != InputFocus::Browse
+            || self.search.history.is_empty()
+        {
             return;
         }
-        if !self.search.query.is_empty() {
-            self.search.clear_query();
-            self.search.suggests.clear();
-            self.search.suggest_request += 1;
-            self.search.suggest_deadline = None;
-            self.search.input_sel = 0;
-            self.search.input_first = 0;
-            self.align_search_input_selection();
-            self.search.ui_dirty = true;
-        } else if !self.search.history.is_empty() {
-            self.confirm(
-                confirmation::Action::ClearSearchHistory,
-                crate::i18n::tr("清空搜索历史"),
-                crate::i18n::tr("是否确认清空全部搜索历史？"),
-                crate::i18n::tr("清空"),
-            );
+        self.confirm(
+            confirmation::Action::ClearSearchHistory,
+            crate::i18n::tr("清空搜索历史"),
+            crate::i18n::tr("是否确认清空全部搜索历史？"),
+            crate::i18n::tr("清空"),
+        );
+    }
+
+    pub(super) fn search_clear_action(&mut self) {
+        if self.nav.page != Page::Search
+            || self.search.phase != SearchPhase::Input
+            || self.search.query.is_empty()
+        {
+            return;
         }
+        self.search.clear_query();
+        self.search.suggests.clear();
+        self.search.suggest_request += 1;
+        self.search.suggest_deadline = None;
+        self.search.input_sel = 0;
+        self.search.input_first = 0;
+        self.align_search_input_selection();
+        self.search.ui_dirty = true;
     }
 
     pub(super) fn search_delete_history(&mut self) {
@@ -825,10 +845,10 @@ impl App {
     }
 
     pub(super) fn start_search_voice(&mut self) {
-        if self.nav.page != Page::Search || self.search.voice_phase == SearchVoicePhase::Recording
-        {
+        if self.nav.page != Page::Search || self.search.voice_phase == SearchVoicePhase::Recording {
             return;
         }
+        self.input.search_delete_hold = None;
         self.search.phase = SearchPhase::Input;
         self.search.focus = InputFocus::Browse;
         self.search.edit_origin_query = None;
@@ -853,8 +873,7 @@ impl App {
     }
 
     pub(super) fn finish_search_voice(&mut self) {
-        if self.nav.page != Page::Search || self.search.voice_phase != SearchVoicePhase::Recording
-        {
+        if self.nav.page != Page::Search || self.search.voice_phase != SearchVoicePhase::Recording {
             return;
         }
         if let Some(voice) = &self.overlays.voice {
@@ -1249,12 +1268,7 @@ impl App {
                     } else {
                         self.search.cover_cancel.token()
                     };
-                    tasks::load_search_user_avatars(
-                        missing,
-                        request,
-                        cancel,
-                        self.tx.clone(),
-                    );
+                    tasks::load_search_user_avatars(missing, request, cancel, self.tx.clone());
                 }
                 if loaded_page >= self.search.users.page {
                     self.search.users.page = loaded_page;
@@ -1677,8 +1691,7 @@ impl App {
             return;
         }
         // UP 主列表接近底部时自动加载下一页
-        if self.search.phase == SearchPhase::Results && self.search.tab == model::SearchTab::User
-        {
+        if self.search.phase == SearchPhase::Results && self.search.tab == model::SearchTab::User {
             let selected = self.search.users.selection;
             if self.search.users.has_more
                 && self.search.users.loaded

@@ -139,6 +139,7 @@ impl App {
         self.overlays.help = false;
 
         self.input.danmaku_hold = None;
+        self.input.search_delete_hold = None;
         self.input.direction_hold = None;
         self.input.return_hold = None;
         self.input.esc_press = None;

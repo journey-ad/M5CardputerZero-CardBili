@@ -959,9 +959,11 @@ fn search_voice_and_results_tabs_sorting_stale_guard_and_back_stack() {
     h.app.search.hotwords = vec!["热词B".into()];
     h.app.search.hotwords_loaded = true;
     h.sync();
-    // 跳过 Header 行，选中首条历史并删除
+    // 跳过 Header 行，选中首条历史并短按删除
     assert_eq!(h.app.search.input_sel, 1);
     h.key("7");
+    assert_eq!(h.app.search.history, vec!["历史A".to_string()]);
+    h.key("7_UP");
     assert!(h.app.search.history.is_empty());
 
     // 未登录按住槽位 2（6 号键）语音录音，松开后自动去标点并触发搜索
@@ -1510,17 +1512,49 @@ fn search_clear_history_requires_confirm_and_reset_clears_orders() {
     h.app.search.hotwords_loaded = true;
     h.sync();
 
-    // 移到热搜行时槽位 3 为「清空」，触发 Confirm 二次确认弹窗
+    // 移到热搜行时槽位 3 为空，按 7 不再触发清空弹窗
     h.key("DOWN");
     h.key("DOWN");
     assert_eq!(h.app.search.input_sel, 4);
+    h.sync();
+    assert_eq!(h.labels()[3], "");
     h.key("7");
-    assert!(h.app.overlays.confirm.is_some());
-    h.key("ESC");
+    h.key("7_UP");
     assert!(h.app.overlays.confirm.is_none());
     assert_eq!(h.app.search.history.len(), 2);
 
+    // 移回历史行后短按 7 删除当前高亮项
+    h.key("UP");
+    assert_eq!(h.app.search.input_sel, 2);
+    h.sync();
+    assert_eq!(h.labels()[3], "删除");
     h.key("7");
+    assert_eq!(h.app.search.history.len(), 2);
+    h.key("7_UP");
+    assert!(h.app.overlays.confirm.is_none());
+    assert_eq!(h.app.search.history, vec!["历史1".to_string()]);
+    assert_eq!(h.app.search.input_sel, 1);
+
+    // 历史行长按 7 触发 Confirm 清空确认弹窗，松开 7 不重复删除
+    h.key("7");
+    h.app.input.search_delete_hold = Some(Instant::now() - Duration::from_millis(850));
+    h.app.tick_input();
+    assert!(h.app.overlays.confirm.is_some());
+    assert!(h.app.input.search_delete_hold.is_none());
+    h.key("7_UP");
+    assert!(h.app.overlays.confirm.is_some());
+    assert_eq!(h.app.search.history, vec!["历史1".to_string()]);
+
+    // 取消保留剩余历史，再次长按确认后清空全部历史
+    h.key("ESC");
+    assert!(h.app.overlays.confirm.is_none());
+    assert_eq!(h.app.search.history, vec!["历史1".to_string()]);
+
+    h.key("7");
+    h.app.input.search_delete_hold = Some(Instant::now() - Duration::from_millis(850));
+    h.app.tick_input();
+    assert!(h.app.overlays.confirm.is_some());
+    h.key("7_UP");
     h.key("RIGHT");
     h.key("ENTER");
     assert!(h.app.overlays.confirm.is_none());

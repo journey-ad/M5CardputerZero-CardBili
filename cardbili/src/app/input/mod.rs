@@ -165,6 +165,7 @@ pub(in crate::app) struct InputState {
     pub(in crate::app) back_taps: (u8, Option<Instant>),
     pub(in crate::app) back_hint: bool,
     pub(in crate::app) danmaku_hold: Option<(Instant, bool)>,
+    pub(in crate::app) search_delete_hold: Option<Instant>,
     pub(in crate::app) esc_press: Option<Instant>,
 }
 
@@ -178,6 +179,7 @@ impl InputState {
             back_taps: (0, None),
             back_hint: false,
             danmaku_hold: None,
+            search_delete_hold: None,
             esc_press: None,
         }
     }

@@ -114,6 +114,10 @@ impl App {
             }
             return;
         }
+        if key == Key::Slot(3) && self.input.search_delete_hold.take().is_some() {
+            self.search_delete_history();
+            return;
+        }
         if let Key::Slot(slot) = key {
             if self
                 .input
@@ -194,6 +198,7 @@ impl App {
         if self.nav.page != Page::Home {
             self.input.direction_hold = None;
             self.input.backspace_hold = None;
+            self.input.search_delete_hold = None;
             self.request_nav(NavCommand::ReturnHome);
             return;
         }
@@ -245,6 +250,7 @@ impl App {
             }
             if action == menu::Action::Back {
                 self.input.direction_hold = None;
+                self.input.search_delete_hold = None;
                 self.input.return_hold = Some((slot, Instant::now()));
                 return;
             }
@@ -256,13 +262,24 @@ impl App {
             }
             if action == menu::Action::Voice && self.nav.page == Page::Search {
                 self.input.last_active = Instant::now();
+                self.input.search_delete_hold = None;
                 self.start_search_voice();
+                return;
+            }
+            if action == menu::Action::Delete && self.nav.page == Page::Search {
+                let now = Instant::now();
+                self.input.direction_hold = None;
+                self.input.last_active = now;
+                self.input.back_taps = (0, None);
+                self.input.back_hint = false;
+                self.input.search_delete_hold.get_or_insert(now);
                 return;
             }
             self.input.last_active = Instant::now();
             self.input.back_taps = (0, None);
             self.input.back_hint = false;
             self.input.direction_hold = None;
+            self.input.search_delete_hold = None;
             if let Some(mapped) = self.execute_or_map_menu_action(action) {
                 key = mapped;
             } else {
@@ -272,6 +289,7 @@ impl App {
             self.input.last_active = Instant::now();
             self.input.back_taps = (0, None);
             self.input.back_hint = false;
+            self.input.search_delete_hold = None;
         }
 
         if let Key::Dir(dir) = key {
@@ -308,6 +326,14 @@ impl App {
         {
             self.input.danmaku_hold = None;
             self.open_danmaku_input();
+        }
+        if self
+            .input
+            .search_delete_hold
+            .is_some_and(|since| since.elapsed() >= Duration::from_millis(800))
+        {
+            self.input.search_delete_hold = None;
+            self.prompt_clear_search_history();
         }
         if self
             .input

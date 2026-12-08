@@ -302,10 +302,23 @@ fn search_page_menus_follow_phase_focus_and_tab() {
     assert!(h.app.emulate_bottom_bar());
 
     h.app.search.history = vec!["历史词".into()];
+    h.app.search.hotwords = vec!["热词".into()];
+    h.app.search.hotwords_loaded = true;
     h.sync();
     h.sync();
     assert_eq!(h.labels(), ["", "输入", "语音", "删除", "返回"]);
 
+    h.key("DOWN");
+    h.sync();
+    assert_eq!(h.app.search.input_sel, 3);
+    assert_eq!(h.labels(), ["", "输入", "语音", "", "返回"]);
+
+    h.app.search.query = "rust".into();
+    h.sync();
+    assert_eq!(h.labels(), ["", "输入", "语音", "清空", "返回"]);
+
+    h.app.search.query.clear();
+    h.key("UP");
     h.key("UP");
     h.sync();
     assert_eq!(h.labels(), ["", "", "", "", ""]);

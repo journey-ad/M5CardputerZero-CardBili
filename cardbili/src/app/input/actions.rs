@@ -75,12 +75,7 @@ impl App {
                 }
                 None
             }
-            Action::Delete => {
-                if self.nav.page == Page::Search {
-                    self.search_delete_history();
-                }
-                None
-            }
+            Action::Delete => None,
             Action::Sort => {
                 if self.nav.page == Page::Search {
                     self.search_cycle_order();
