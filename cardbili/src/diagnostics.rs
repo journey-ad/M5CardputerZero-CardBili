@@ -240,9 +240,17 @@ pub(crate) fn spawn(
             write(format_args!("[{kind}] ffmpeg 已启动 pid={pid}"));
             if let Some(stderr) = child.stderr.take() {
                 thread::spawn(move || {
-                    for line in BufReader::new(stderr).lines() {
-                        match line {
-                            Ok(line) => {
+                    let mut reader = BufReader::new(stderr);
+                    let mut buf = Vec::new();
+                    loop {
+                        buf.clear();
+                        match reader.read_until(b'\n', &mut buf) {
+                            Ok(0) => break,
+                            Ok(_) => {
+                                while buf.last().is_some_and(|b| matches!(b, b'\n' | b'\r')) {
+                                    buf.pop();
+                                }
+                                let line = String::from_utf8_lossy(&buf);
                                 if stats.observe(&line) {
                                     continue;
                                 }

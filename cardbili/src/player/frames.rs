@@ -112,6 +112,10 @@ impl Frames {
         self.changed.notify_all();
     }
 
+    pub fn video_ended(&self) -> bool {
+        self.state.lock().unwrap().video_ended
+    }
+
     #[cfg(target_os = "linux")]
     pub fn finish_audio(&self) {
         let mut state = self.state.lock().unwrap();

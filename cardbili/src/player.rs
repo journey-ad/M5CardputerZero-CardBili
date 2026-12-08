@@ -20,7 +20,57 @@ use std::time::{Duration, Instant};
 pub const WIDTH: u32 = 320;
 pub const HEIGHT: u32 = 170;
 pub const FPS: f64 = 30.0;
+const MAX_AUTO_VIDEO_RECOVERIES: u8 = 3;
 pub type VideoFrame = slint::SharedPixelBuffer<slint::Rgb8Pixel>;
+
+fn video_filter(rate: f64, scale_filter: &str) -> String {
+    format!(
+        "setpts@speed='if(isnan(PREV_OUTPTS),0,if(isnan(PTS)+isnan(PREV_INPTS),PREV_OUTPTS+1/30/TB,PREV_OUTPTS+max(0,PTS-PREV_INPTS)/{}))',fps=30,{},pad={}:{}:(ow-iw)/2:(oh-ih)/2:color=black",
+        rate, scale_filter, WIDTH, HEIGHT
+    )
+}
+
+fn push_http_reconnect_args(args: &mut Vec<String>, url: &str, live: bool) {
+    if !(url.starts_with("http://") || url.starts_with("https://")) {
+        return;
+    }
+    args.extend([
+        "-reconnect".into(),
+        "1".into(),
+        "-reconnect_on_network_error".into(),
+        "1".into(),
+        "-reconnect_on_http_error".into(),
+        "4xx,5xx".into(),
+        "-reconnect_delay_max".into(),
+        "5".into(),
+    ]);
+    if live {
+        args.extend(["-reconnect_streamed".into(), "1".into()]);
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn should_recover_video(
+    live: bool,
+    ready: bool,
+    paused: bool,
+    finished: bool,
+    recoveries: u8,
+    video_ended: bool,
+    elapsed: Duration,
+    position: f64,
+    last_frame_pos: f64,
+    duration: f64,
+) -> bool {
+    if live || !ready || paused || finished || recoveries >= MAX_AUTO_VIDEO_RECOVERIES {
+        return false;
+    }
+    let near_end = duration > 0.0 && position + 2.0 >= duration;
+    if video_ended && !near_end && elapsed >= Duration::from_secs(2) {
+        return true;
+    }
+    elapsed >= Duration::from_secs(5) && position - last_frame_pos >= 3.0
+}
 
 fn headers(cookies: &str) -> String {
     let mut h = format!("Referer: {}\r\nOrigin: {}\r\n", REFERER, REFERER);
@@ -91,6 +141,9 @@ pub struct Player {
     pub finished: bool,
     ready: bool,
     last_frame: Instant,
+    last_frame_media_pos: f64,
+    video_recoveries: u8,
+    last_recovery_at: Option<Instant>,
     video_url: String,
     audio_url: String,
     cookies: String,
@@ -138,6 +191,9 @@ impl Player {
             rate: state.rate,
             ready: false,
             last_frame: Instant::now(),
+            last_frame_media_pos: state.position.clamp(0.0, info.duration),
+            video_recoveries: 0,
+            last_recovery_at: None,
             finished: state.finished,
             video_url: info.video_url.clone(),
             audio_url: info.audio_url.clone(),
@@ -198,6 +254,7 @@ impl Player {
             args.extend(["-thread_queue_size".into(), "512".into()]);
             &self.audio_url
         };
+        push_http_reconnect_args(&mut args, url, self.live);
         args.extend(["-i".to_string(), url.clone()]);
         args.extend([
             "-vn".to_string(),
@@ -229,6 +286,7 @@ impl Player {
     fn spawn(&mut self, ss: f64) {
         self.ready = false;
         self.last_frame = Instant::now();
+        self.last_frame_media_pos = ss;
         self.finished = false;
         self.speeds = vec![Speed {
             output: 0.0,
@@ -267,10 +325,7 @@ impl Player {
             diagnostics::path().display()
         ));
         let hd = headers(&self.cookies);
-        let vf = format!(
-            "setpts@speed='if(isnan(PREV_OUTPTS),0,PREV_OUTPTS+(PTS-PREV_INPTS)/{})',fps=30,{},pad={}:{}:(ow-iw)/2:(oh-ih)/2:color=black",
-            self.rate, self.scale_filter, WIDTH, HEIGHT
-        );
+        let vf = video_filter(self.rate, &self.scale_filter);
         let mut args: Vec<String> = vec![
             "-hide_banner".into(),
             "-loglevel".into(),
@@ -319,6 +374,7 @@ impl Player {
             if ss > 0.0 {
                 args.extend(["-ss".into(), format!("{ss:.3}")]);
             }
+            push_http_reconnect_args(&mut args, url, self.live);
             args.extend(["-i".into(), url.clone()]);
         }
         args.push("-map".into());
@@ -485,8 +541,17 @@ impl Player {
         }
     }
 
-    pub fn frame_ready(&mut self) {
+    pub fn frame_ready(&mut self, frames_in_seg: u64) {
         self.last_frame = Instant::now();
+        self.last_frame_media_pos = self.position(frames_in_seg);
+        if self.video_recoveries > 0
+            && self
+                .last_recovery_at
+                .is_some_and(|at| at.elapsed() >= Duration::from_secs(15))
+        {
+            self.video_recoveries = 0;
+            self.last_recovery_at = None;
+        }
         if self.ready {
             return;
         }
@@ -496,6 +561,36 @@ impl Player {
             Self::signal_pause(&self.child, true);
             Self::signal_pause(&self.audio, true);
         }
+    }
+
+    pub fn recover_stalled_video(&mut self, frames_in_seg: u64) -> Option<f64> {
+        let position = self.position(frames_in_seg);
+        let video_ended = self.frames.video_ended();
+        if !should_recover_video(
+            self.live,
+            self.ready,
+            self.paused,
+            self.finished,
+            self.video_recoveries,
+            video_ended,
+            self.last_frame.elapsed(),
+            position,
+            self.last_frame_media_pos,
+            self.duration,
+        ) {
+            return None;
+        }
+        self.video_recoveries += 1;
+        self.last_recovery_at = Some(Instant::now());
+        diagnostics::write(format_args!(
+            "[播放] 画面停滞自动恢复 gen={} 位置={position:.3}s video_ended={video_ended} 次数={}",
+            self.gen, self.video_recoveries
+        ));
+        let target = (position - 0.5).max(0.0);
+        self.base = target.clamp(0.0, self.duration);
+        self.gen += 1;
+        self.spawn(self.base);
+        Some(self.base)
     }
 
     #[cfg(unix)]
@@ -538,6 +633,8 @@ impl Player {
 
     pub fn seek(&mut self, target: f64) -> f64 {
         diagnostics::write(format_args!("[播放] gen={} 跳转到={target:.3}s", self.gen));
+        self.video_recoveries = 0;
+        self.last_recovery_at = None;
         self.base = target.clamp(0.0, self.duration);
         self.gen += 1;
         self.spawn(self.base);
@@ -561,3 +658,6 @@ impl Drop for Player {
         self.stop();
     }
 }
+
+#[cfg(test)]
+mod tests;

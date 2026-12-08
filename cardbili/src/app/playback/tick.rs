@@ -13,6 +13,16 @@ impl App {
             self.playback.controls.volume_until = None;
             self.ui.global::<crate::Player>().set_volume_visible(false);
         }
+        if self.playback.seek_pending.is_none()
+            && self
+                .playback
+                .player
+                .as_mut()
+                .and_then(|player| player.recover_stalled_video(self.playback.frames_in_seg))
+                .is_some()
+        {
+            self.playback.frames_in_seg = 0;
+        }
         if let Some(player) = self
             .playback
             .player

@@ -19,8 +19,8 @@ impl App {
                     live.recovery = super::LiveRecovery::default();
                 }
             }
-            player.frame_ready();
             self.playback.frames_in_seg = index;
+            player.frame_ready(index);
             if self.playback.latest_frame.as_ref().is_some_and(|(generation, _)| *generation == g) {
                 player.discard_frame();
             }
