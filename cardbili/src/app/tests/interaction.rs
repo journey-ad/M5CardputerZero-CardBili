@@ -1654,3 +1654,30 @@ fn search_long_query_scroll_keeps_margin_when_editing_middle() {
     assert!(left_shift < mid_shift);
     assert!(left_cursor - left_shift >= 28.0 || left_shift == 0.0);
 }
+
+#[test]
+fn about_text_updates_reactively_when_language_changes() {
+    use slint::ComponentHandle as _;
+
+    let h = Harness::new();
+    let ui = h.app.ui.clone_strong();
+    let ui_for_lookup = ui.as_weak();
+    ui.global::<crate::I18n>().on_lookup(move |text| {
+        let lang = ui_for_lookup
+            .upgrade()
+            .map(|u| crate::i18n::Language::from_index(u.global::<crate::I18n>().get_lang()))
+            .unwrap_or(crate::i18n::Language::ZhHans);
+        crate::i18n::tr_in(lang, text.as_str()).into()
+    });
+    for (lang, expected) in [
+        (crate::i18n::Language::ZhHant, "專案位址"),
+        (crate::i18n::Language::En, "Author  Jad"),
+        (crate::i18n::Language::Ja, "リポジトリ"),
+        (crate::i18n::Language::Ko, "프로젝트"),
+        (crate::i18n::Language::ZhHans, "项目地址"),
+    ] {
+        ui.global::<crate::I18n>().set_lang(lang.index());
+        let about = ui.global::<crate::Meta>().get_about_text();
+        assert!(about.contains(expected), "{lang:?}: {about}");
+    }
+}

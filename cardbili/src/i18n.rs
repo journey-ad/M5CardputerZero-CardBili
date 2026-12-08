@@ -60,10 +60,6 @@ impl Language {
         }
     }
 
-    pub fn cycle(self, step: i32) -> Self {
-        Self::from_index((self.index() + step).rem_euclid(Self::ALL.len() as i32))
-    }
-
     pub fn parse(value: &str) -> Option<Self> {
         let lower = value.trim().to_ascii_lowercase();
         if matches!(lower.as_str(), "zh-hant" | "zh_hant") {
@@ -121,7 +117,7 @@ fn catalog(language: Language) -> Option<&'static HashMap<String, String>> {
 }
 
 /// 指定语言下的文案；简体中文或未翻译时原样返回
-fn tr_in(language: Language, text: &str) -> &str {
+pub(crate) fn tr_in(language: Language, text: &str) -> &str {
     catalog(language)
         .and_then(|map| map.get(text))
         .map(String::as_str)
@@ -309,7 +305,6 @@ mod tests {
         {
             assert_eq!(lang.index(), idx as i32);
             assert_eq!(Language::from_index(idx as i32), lang);
-            assert_eq!(lang.cycle(5), lang);
             assert_eq!(Language::parse(code), Some(lang));
             assert_eq!(
                 serde_json::to_value(lang).unwrap(),

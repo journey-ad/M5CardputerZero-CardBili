@@ -57,7 +57,7 @@ export global Status {
 
 // 静态文案与关于页滚动状态
 export global Meta {
-    in-out property <string> about-text: "";
+    out property <string> about-text: I18n.tr("作者  Jad\n\n项目地址\ngithub.com/journey-ad/M5CardputerZero-CardBili\n\n字体\nFusion Pixel Font\ngithub.com/TakWolf/fusion-pixel-font\n\nMona Font\ngithub.com/MonadABXY/mona-font\n\n接口参考\nPiliPlus\ngithub.com/bggRGjQaUbCoE/PiliPlus\n\n图标\nPixelarticons\ngithub.com/halfmage/pixelarticons\n\n");
     in-out property <length> about-content-h: 0px;
     // 页签每格约 53px（含图标），按 I18n.lang 索引各语言短词表
     private property <[[string]]> tab-name-table: [

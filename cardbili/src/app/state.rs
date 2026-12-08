@@ -281,7 +281,6 @@ impl App {
         crate::emoji::install(&ui);
         let meta = ui.global::<crate::Meta>();
         meta.set_version(format!("v{}", env!("CARGO_PKG_VERSION")).into());
-        meta.set_about_text(crate::i18n::tr("作者  Jad\n\n项目地址\ngithub.com/journey-ad/M5CardputerZero-CardBili\n\n字体\nFusion Pixel Font\ngithub.com/TakWolf/fusion-pixel-font\n\nMona Font\ngithub.com/MonadABXY/mona-font\n\n接口参考\nPiliPlus\ngithub.com/bggRGjQaUbCoE/PiliPlus\n\n图标\nPixelarticons\ngithub.com/halfmage/pixelarticons\n\n").into());
 
         let mid = cookies
             .as_deref()
