@@ -1,5 +1,5 @@
-use super::*;
 use super::navigation::NavCommand;
+use super::*;
 
 #[test]
 fn synchronized_menu_tracks_login_and_help_changes() {
@@ -101,14 +101,25 @@ fn player_more_menu_opens_stats_for_live_and_video() {
         assert!(h.app.ui.global::<crate::Player>().get_menu_open());
         if !live {
             let items = h.app.ui.global::<crate::Player>().get_menu_items();
-            assert_eq!(items.row_data(0).unwrap().action, crate::PlayerMenuAction::Coin);
-            assert_eq!(items.row_data(1).unwrap().action, crate::PlayerMenuAction::Favorite);
+            assert_eq!(
+                items.row_data(0).unwrap().action,
+                crate::PlayerMenuAction::Coin
+            );
+            assert_eq!(
+                items.row_data(1).unwrap().action,
+                crate::PlayerMenuAction::Favorite
+            );
         }
         h.key("UP");
         h.sync();
         assert_eq!(
             h.app.ui.global::<crate::Player>().get_menu_index(),
-            h.app.ui.global::<crate::Player>().get_menu_items().row_count() as i32 - 1
+            h.app
+                .ui
+                .global::<crate::Player>()
+                .get_menu_items()
+                .row_count() as i32
+                - 1
         );
         h.key("DOWN");
         h.sync();
@@ -155,7 +166,14 @@ fn player_more_menu_opens_stats_for_live_and_video() {
             assert_eq!(lines.row_count(), 3);
             assert_eq!(lines.row_data(1).unwrap().value, "640x360@30.00");
             assert_eq!(lines.row_data(2).unwrap().value, "video/avc");
-            h.app.playback.session.vod_mut().unwrap().info.tech.abandwidth = 128_000;
+            h.app
+                .playback
+                .session
+                .vod_mut()
+                .unwrap()
+                .info
+                .tech
+                .abandwidth = 128_000;
             h.app.playback.stats = Default::default();
             h.sync();
             let lines = h.app.ui.global::<crate::Player>().get_stat_head();
@@ -242,7 +260,9 @@ fn detail_menu_shows_sections_and_hides_redundant_author_link() {
         title: "第一章".into(),
         start: 0.0,
     }];
-    h.app.nav.back_stack
+    h.app
+        .nav
+        .back_stack
         .push(BackTarget::Collection(CollectionState::default()));
     h.sync();
     assert_eq!(h.labels(), ["选集", "播放", "", "相关", "返回"]);
@@ -277,19 +297,19 @@ fn search_page_menus_follow_phase_focus_and_tab() {
     let mut h = Harness::new();
     h.app.nav.page = Page::Search;
     h.sync();
-    assert_eq!(h.labels(), ["", "", "语音", "", "返回"]);
+    assert_eq!(h.labels(), ["", "输入", "语音", "", "返回"]);
     assert_eq!(h.app.ui.global::<crate::Menu>().get_hint(), "");
     assert!(h.app.emulate_bottom_bar());
 
     h.app.search.history = vec!["历史词".into()];
     h.sync();
     h.sync();
-    assert_eq!(h.labels(), ["", "", "语音", "删除", "返回"]);
+    assert_eq!(h.labels(), ["", "输入", "语音", "删除", "返回"]);
 
     h.key("UP");
     h.sync();
     assert_eq!(h.labels(), ["", "", "", "", ""]);
-    assert_eq!(h.app.ui.global::<crate::Menu>().get_hint(), "ESC退出编辑");
+    assert_eq!(h.app.ui.global::<crate::Menu>().get_hint(), "ESC 退出编辑");
     assert!(!h.app.emulate_bottom_bar());
 
     h.app.search.phase = search::SearchPhase::Results;

@@ -5,6 +5,7 @@ use super::*;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(in crate::app) enum Action {
     ClearCache,
+    ClearSearchHistory,
     Coin,
     #[cfg(all(feature = "desktop", windows))]
     FfmpegInstall,
@@ -52,6 +53,7 @@ impl App {
         if accepted {
             match action {
                 Action::ClearCache => self.clear_cache(),
+                Action::ClearSearchHistory => self.clear_search_history(),
                 Action::Coin => self.react(model::VideoAction::Coin),
                 #[cfg(all(feature = "desktop", windows))]
                 Action::FfmpegInstall => {

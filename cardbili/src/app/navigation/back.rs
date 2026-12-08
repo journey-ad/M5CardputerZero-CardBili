@@ -359,6 +359,8 @@ impl App {
                 previous.hotwords_request = self.search.hotwords_request;
                 previous.voice_request = self.search.voice_request;
                 previous.focus = search::InputFocus::Browse;
+                previous.edit_origin_query = None;
+                previous.voice_backup_query = None;
                 previous.voice_phase = search::SearchVoicePhase::Idle;
                 previous.voice_hint.clear();
                 previous.dirty = true;

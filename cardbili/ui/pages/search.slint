@@ -26,12 +26,8 @@ export component SearchPage inherits Rectangle {
                 x: 20px; y: 0px; width: parent.width - 26px; height: parent.height;
                 clip: true;
 
-                property <length> text-shift: Search.typing
-                    ? max(0px, Search.cursor-x - (self.width - 2px))
-                    : 0px;
-
                 Text {
-                    x: -parent.text-shift; y: 0px;
+                    x: Search.typing ? -Search.text-shift : 0px; y: 0px;
                     width: Search.typing ? max(parent.width, max(self.preferred-width, Search.cursor-x)) : parent.width;
                     height: parent.height;
                     text: Search.query == "" && !Search.typing
@@ -45,7 +41,7 @@ export component SearchPage inherits Rectangle {
                 }
 
                 if Search.typing && Search.cursor-visible: Rectangle {
-                    x: min(max(Search.cursor-x - parent.text-shift, 0px), parent.width - 1px);
+                    x: min(max(Search.cursor-x - Search.text-shift, 0px), parent.width - 1px);
                     y: 3px;
                     width: 1px;
                     height: parent.height - 6px;
@@ -75,13 +71,13 @@ export component SearchPage inherits Rectangle {
         clip: true;
         for row[index] in Search.input-rows: Rectangle {
             x: 6px; y: index * 20px; width: parent.width - 12px; height: 19px;
-            background: row.header ? #16233a : (index == Search.input-selected ? Theme.selected-bg : Theme.row-bg);
+            background: row.header ? #16233a : (!Search.typing && index == Search.input-selected ? Theme.selected-bg : Theme.row-bg);
             Text {
                 x: 6px; y: 0px;
                 width: row.badge != "" ? parent.width - 46px : parent.width - 12px;
                 height: parent.height;
                 text: row.text;
-                color: row.header ? Theme.accent : (index == Search.input-selected ? Theme.text-primary : Theme.text-body);
+                color: row.header ? Theme.accent : (!Search.typing && index == Search.input-selected ? Theme.text-primary : Theme.text-body);
                 font-size: row.header ? Theme.size-sm : Theme.size-md;
                 font-family: row.header ? Theme.font-sm : Theme.font-md;
                 vertical-alignment: center; overflow: elide;
@@ -95,7 +91,7 @@ export component SearchPage inherits Rectangle {
         }
         if Search.input-rows.length == 0 && Search.voice-hint == "": Text {
             x: 10px; y: 0px; width: parent.width - 20px; height: parent.height;
-            text: I18n.tr("按语音说话，或按上键输入关键词 / BV 号");
+            text: I18n.tr("按语音说话，或输入关键词 / BV 号");
             color: Theme.text-secondary;
             font-size: Theme.size-sm; font-family: Theme.font-sm;
             wrap: word-wrap; horizontal-alignment: center; vertical-alignment: center;

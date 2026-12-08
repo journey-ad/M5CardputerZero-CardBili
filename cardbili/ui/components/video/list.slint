@@ -1,6 +1,6 @@
 import { Text } from "../base/text.slint";
 // 选中项到达可视区边缘时滚动列表
-import { Nav, ListModel, I18n } from "../../state.slint";
+import { Nav, ListModel, I18n, Search } from "../../state.slint";
 import { Theme } from "../../theme.slint";
 import { Icons } from "../base/icons.slint";
 import { HomeTab, Page } from "../../types.slint";
@@ -11,7 +11,7 @@ export component ListView inherits Rectangle {
     // 收藏夹视频列表展示弹幕数量
     property <bool> show-danmaku: Nav.page == Page.collection;
     clip: true;
-    property <bool> live: Nav.page == Page.home && Nav.tab == HomeTab.live;
+    property <bool> live: (Nav.page == Page.home && Nav.tab == HomeTab.live) || (Nav.page == Page.search && Search.active-tab == 2);
     property <length> max-top: max(0px, ListModel.content-height * 1px - root.height);
     property <length> top: min(ListModel.scroll-y * 1px, self.max-top);
     for header in ListModel.headers: Text {

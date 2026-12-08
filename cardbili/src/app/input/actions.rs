@@ -87,6 +87,12 @@ impl App {
                 }
                 None
             }
+            Action::Input => {
+                if self.nav.page == Page::Search {
+                    self.enter_search_typing();
+                }
+                None
+            }
         }
     }
 

@@ -1385,7 +1385,7 @@ msgstr "Hot"
 msgid "输入关键词 / BV 号，或按住语音说话"
 msgstr "Type keyword / BV ID, or hold Voice"
 
-msgid "按语音说话，或按上键输入关键词 / BV 号"
+msgid "按语音说话，或输入关键词 / BV 号"
 msgstr "Hold Voice, or press Up to type keyword / BV ID"
 
 msgid "排序:"
@@ -1409,5 +1409,14 @@ msgstr "{} fans · {} videos"
 msgid "S  搜索"
 msgstr "S  Search"
 
-msgid "ESC退出编辑"
+msgid "ESC 退出编辑"
 msgstr "ESC to exit"
+
+msgid "输入"
+msgstr "Type"
+
+msgid "清空搜索历史"
+msgstr "Clear search history"
+
+msgid "是否确认清空全部搜索历史？"
+msgstr "Clear all search history?"

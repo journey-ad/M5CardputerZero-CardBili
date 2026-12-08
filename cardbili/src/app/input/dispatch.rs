@@ -85,7 +85,7 @@ impl App {
             && self.nav.page == Page::Search
             && self.search_voice_recording()
         {
-            if matches!(key, Key::Slot(2) | Key::Space) {
+            if key == Key::Slot(2) {
                 self.finish_search_voice();
             }
             return;
@@ -396,7 +396,7 @@ impl App {
             Page::Comments => self.comments_key(key),
             Page::Following => self.following_key(key),
             Page::Favorites => self.favorites_key(key),
-            Page::Search => self.search_key(key),
+            Page::Search => self.search_key(key, repeat),
         }
     }
 }

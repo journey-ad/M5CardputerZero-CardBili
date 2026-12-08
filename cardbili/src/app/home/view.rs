@@ -158,8 +158,10 @@ impl App {
             row_height
         };
         list_model.set_row_height(row_height as f32);
-        let live = cover_source == CoverSource::Feed(FeedSource::Live);
-        let has_stats = !live
+        let live_grouped = cover_source == CoverSource::Feed(FeedSource::Live);
+        let live_style = live_grouped
+            || (cover_source == CoverSource::Search && self.search.tab == model::SearchTab::Live);
+        let has_stats = !live_style
             && items.iter().any(|item| {
                 item.views.as_deref().is_some_and(|v| !v.is_empty())
                     || item.danmaku.as_deref().is_some_and(|v| !v.is_empty())
@@ -176,7 +178,7 @@ impl App {
         } else {
             self.home.dirty
         };
-        let header_height = if live {
+        let header_height = if live_grouped {
             22.0
         } else if layout == VideoLayout::List {
             row_height
@@ -184,7 +186,7 @@ impl App {
             12.0
         };
         list_model.set_header_height(header_height as f32);
-        let live_layout = live.then(|| {
+        let live_layout = live_grouped.then(|| {
             self.home.live.layout(
                 items.len(),
                 columns,

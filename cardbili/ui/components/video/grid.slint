@@ -1,6 +1,6 @@
 import { Text } from "../base/text.slint";
 // 视频卡片：封面、角标、标题、统计与作者
-import { Nav, ListModel } from "../../state.slint";
+import { Nav, ListModel, Search } from "../../state.slint";
 import { Theme } from "../../theme.slint";
 import { Icon, Icons } from "../base/icons.slint";
 import { HomeTab, Page } from "../../types.slint";
@@ -8,7 +8,7 @@ import { StatItem } from "../base/stat.slint";
 
 export component GridView inherits Rectangle {
     clip: true;
-    property <bool> live: Nav.page == Page.home && Nav.tab == HomeTab.live;
+    property <bool> live: (Nav.page == Page.home && Nav.tab == HomeTab.live) || (Nav.page == Page.search && Search.active-tab == 2);
 
     for header in ListModel.headers: Text {
         x: 3px; y: header.top * 1px - ListModel.grid-offset + (root.live ? 4px : 0px);

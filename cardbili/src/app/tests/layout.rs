@@ -173,6 +173,28 @@ fn software_renderer_draws_pages_and_menu_slots_without_a_display() {
     assert_eq!(pixels.len(), 320 * 170);
     assert!(pixels.iter().any(|pixel| pixel.r > 100));
 
+    // 搜索直播结果在网格视图下走无统计栏高度并正常渲染
+    for (layout, expected_cell_h) in [
+        (VideoLayout::ThreeColumns, 72.0),
+        (VideoLayout::TwoColumns, 101.0),
+    ] {
+        h.app.nav.view = layout;
+        h.app.search.tab = model::SearchTab::Live;
+        h.app.search.live.items = vec![model::Item {
+            bvid: "1001".into(),
+            title: "直播间测试".into(),
+            meta: "主播".into(),
+            views: Some("1234".into()),
+            ..Default::default()
+        }];
+        h.app.search.live.covers = vec![None];
+        h.app.search.dirty = true;
+        h.sync();
+        assert_eq!(h.app.ui.global::<crate::ListModel>().get_cell_h(), expected_cell_h);
+        let pixels = h.render();
+        assert_eq!(pixels.len(), 320 * 170);
+    }
+
     // UP 主搜索行绘制昵称、金色等级与副标题文字
     h.app.search.tab = model::SearchTab::User;
     h.app.search.users.items = vec![model::SearchUser {
@@ -216,6 +238,17 @@ fn software_renderer_draws_pages_and_menu_slots_without_a_display() {
     assert!(name_pixels > 20, "UP主昵称未渲染出文字像素: {name_pixels}");
     assert!(gold_level_pixels > 5, "UP主金色等级未渲染出文字像素: {gold_level_pixels}");
     assert!(sub_pixels > 20, "UP主简介未渲染出文字像素: {sub_pixels}");
+
+    // 搜索打字态下候选列表首行不显示选中高亮背景
+    h.app.search.phase = search::SearchPhase::Input;
+    h.app.search.focus = search::InputFocus::Typing;
+    h.app.search.history = vec!["历史1".into()];
+    h.app.search.ui_dirty = true;
+    h.sync();
+    let pixels = h.render();
+    let first_candidate_bg = pixels[50 * 320 + 300];
+    assert!(first_candidate_bg.r < 25, "unexpected selected-bg pixel: {first_candidate_bg:?}");
+
     h.app.nav.page = Page::Home;
     h.app.nav.tab = HomeTab::Settings;
     h.sync();

@@ -32,11 +32,12 @@ pub enum Action {
     Clear,
     Sort,
     Delete,
+    Input,
 }
 
 impl Action {
     #[cfg(test)]
-    pub const ALL: [Self; 30] = [
+    pub const ALL: [Self; 31] = [
         Self::Sections,
         Self::Select,
         Self::SpeedTest,
@@ -67,6 +68,7 @@ impl Action {
         Self::Clear,
         Self::Sort,
         Self::Delete,
+        Self::Input,
     ];
     pub fn label(self) -> &'static str {
         match self {
@@ -100,6 +102,7 @@ impl Action {
             Self::Clear => crate::i18n::tr("清空"),
             Self::Sort => crate::i18n::tr("排序"),
             Self::Delete => crate::i18n::tr("删除"),
+            Self::Input => crate::i18n::tr("输入"),
         }
     }
 }

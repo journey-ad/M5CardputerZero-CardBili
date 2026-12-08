@@ -74,7 +74,7 @@ impl App {
         }
 
         let menu_hint = if self.is_search_typing() {
-            crate::i18n::tr("ESC退出编辑").to_string()
+            crate::i18n::tr("ESC 退出编辑").to_string()
         } else {
             String::new()
         };
@@ -132,7 +132,9 @@ impl App {
         let language = crate::i18n::current();
         if self.status.preferences_view.as_ref().is_some_and(
             |(synced, synced_view, synced_lang)| {
-                *synced == self.settings && *synced_view == self.nav.view && *synced_lang == language
+                *synced == self.settings
+                    && *synced_view == self.nav.view
+                    && *synced_lang == language
             },
         ) {
             return;
@@ -140,8 +142,7 @@ impl App {
         let preferences = self.ui.global::<crate::Preferences>();
         preferences.set_danmaku_default(self.settings.danmaku_enabled);
         preferences.set_danmaku_opacity(self.settings.danmaku_opacity);
-        preferences
-            .set_danmaku_opacity_text(format!("{}%", self.settings.danmaku_opacity).into());
+        preferences.set_danmaku_opacity_text(format!("{}%", self.settings.danmaku_opacity).into());
         preferences.set_menu_position(self.settings.menu_position);
         preferences.set_menu_position_name(self.settings.menu_position.label().into());
         preferences.set_list_style_name(self.nav.view.label().into());
@@ -155,12 +156,9 @@ impl App {
         preferences.set_voice_backend_name(self.settings.voice_backend.label().into());
         preferences.set_voice_punctuation_name(self.settings.voice_punctuation.label().into());
         preferences.set_voice_add_spaces(self.settings.voice_add_spaces);
-        preferences
-            .set_translate_provider_name(self.settings.translate_provider.label().into());
+        preferences.set_translate_provider_name(self.settings.translate_provider.label().into());
         let cdn_index = crate::cdn::index(&self.settings.cdn);
-        self.ui
-            .global::<crate::Cdn>()
-            .set_current(cdn_index as i32);
+        self.ui.global::<crate::Cdn>().set_current(cdn_index as i32);
         preferences.set_cdn_name(crate::i18n::tr(crate::cdn::OPTIONS[cdn_index].name).into());
         self.status.preferences_view = Some((self.settings.clone(), self.nav.view, language));
     }

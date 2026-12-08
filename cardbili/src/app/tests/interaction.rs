@@ -942,7 +942,7 @@ fn search_entry_typing_direct_target_and_history_persistence() {
         search::record_history(&mut hist, &format!("词{i}"));
     }
     search::record_history(&mut hist, "词22");
-    assert_eq!(hist.len(), 20);
+    assert_eq!(hist.len(), 10);
     assert_eq!(hist[0], "词22");
     search::save_history_to(&path, &hist);
     assert_eq!(search::load_history_from(&path), hist);
@@ -1384,4 +1384,239 @@ fn search_typing_backspace_hold_repeats_and_stops_on_release() {
     h.key("BACKSPACE");
     assert!(h.app.input.backspace_hold.is_none());
     assert!(matches!(h.app.nav.pending, Some(NavCommand::Back)));
+}
+
+#[test]
+fn search_up_repeat_does_not_enter_typing_and_unmodified_esc_restores_results() {
+    let mut h = Harness::new();
+    h.app.request_nav(NavCommand::Search);
+    h.app.navigate();
+    h.app.search.history = vec!["历史1".into(), "历史2".into()];
+    h.sync();
+
+    // 输入浏览态连发上键到顶后停在首条，不进入打字态；单独再按一次上键才进入
+    h.key("DOWN");
+    assert_eq!(h.app.search.input_sel, 2);
+    h.key("UP");
+    assert_eq!(h.app.search.input_sel, 1);
+    h.app.input.direction_hold = Some(super::input::DirectionHold {
+        dir: Dir::Up,
+        repeat_at: Instant::now() - Duration::from_millis(1),
+        repeat_started: None,
+    });
+    h.app.tick_input();
+    assert_eq!(h.app.search.focus, search::InputFocus::Browse);
+    h.key("UP_UP");
+    h.key("UP");
+    assert_eq!(h.app.search.focus, search::InputFocus::Typing);
+
+    // 结果页连发上键滚回首行不进入编辑态；单独按上键进入，未改词按 ESC 恢复原结果页
+    h.app.search.phase = search::SearchPhase::Results;
+    h.app.search.focus = search::InputFocus::Browse;
+    h.app.search.tab = model::SearchTab::Video;
+    h.app.search.query = "测试".into();
+    h.app.search.submitted = "测试".into();
+    h.app.search.videos.loaded = true;
+    h.app.search.videos.items = vec![item("BV-r1"), item("BV-r2")];
+    h.app.search.videos.covers = vec![None, None];
+    h.app.nav.view = VideoLayout::List;
+    h.app.nav.sel = 1;
+    h.key("UP");
+    assert_eq!(h.app.search.phase, search::SearchPhase::Results);
+    assert_eq!(h.app.nav.sel, 0);
+    h.app.input.direction_hold = Some(super::input::DirectionHold {
+        dir: Dir::Up,
+        repeat_at: Instant::now() - Duration::from_millis(1),
+        repeat_started: None,
+    });
+    h.app.tick_input();
+    assert_eq!(h.app.search.phase, search::SearchPhase::Results);
+    assert_eq!(h.app.search.focus, search::InputFocus::Browse);
+    h.key("UP_UP");
+
+    h.key("UP");
+    assert_eq!(h.app.search.phase, search::SearchPhase::Input);
+    assert_eq!(h.app.search.focus, search::InputFocus::Typing);
+    h.key("ESC");
+    assert_eq!(h.app.search.phase, search::SearchPhase::Results);
+    assert_eq!(h.app.search.focus, search::InputFocus::Browse);
+    assert_eq!(h.app.nav.sel, 0);
+    assert_eq!(h.app.search.videos.items.len(), 2);
+
+    // 若编辑时改动了关键词，按 ESC 退回输入浏览态而不回到原结果页
+    h.key("s");
+    assert_eq!(h.app.search.focus, search::InputFocus::Typing);
+    h.key("CHAR:2");
+    h.key("ESC");
+    assert_eq!(h.app.search.phase, search::SearchPhase::Input);
+    assert_eq!(h.app.search.focus, search::InputFocus::Browse);
+}
+
+#[test]
+fn search_tab_slot_s_right_fill_and_direct_history_work_for_cardputer() {
+    let mut h = Harness::new();
+    h.app.request_nav(NavCommand::Search);
+    h.app.navigate();
+    h.app.search.history = vec!["uid42".into(), "热词历史".into()];
+    h.app.search.hotwords = vec!["热词A".into()];
+    h.app.search.hotwords_loaded = true;
+    h.sync();
+
+    // 历史项匹配 uid 显示直达角标
+    let rows = h.app.ui.global::<crate::Search>().get_input_rows();
+    assert_eq!(rows.row_data(1).unwrap().text, "uid42");
+    assert_eq!(rows.row_data(1).unwrap().badge, "直达");
+
+    // 浏览态按 5（Slot 1）与 S 均可进入打字态；打字态按 Tab 落焦到候选第一项
+    h.key("5");
+    assert!(h.app.is_search_typing());
+    h.key("ESC");
+    assert!(!h.app.is_search_typing());
+    h.key("s");
+    assert!(h.app.is_search_typing());
+    h.key("TAB");
+    assert_eq!(h.app.search.focus, search::InputFocus::Browse);
+    assert_eq!(h.app.search.input_sel, 1);
+
+    // 浏览态按 RIGHT 将当前高亮词填入输入框并进入编辑态
+    h.key("DOWN");
+    assert_eq!(h.app.search.input_sel, 2);
+    h.key("RIGHT");
+    assert!(h.app.is_search_typing());
+    assert_eq!(h.app.search.query, "热词历史");
+    assert_eq!(h.app.search.cursor, 4);
+
+    // 清空输入框回到历史直达项按 Enter 直接跳转作者页
+    h.key("ESC");
+    h.key("7");
+    assert!(h.app.search.query.is_empty());
+    h.sync();
+    assert_eq!(h.app.search.input_sel, 1);
+    h.app.account.cookies = Some("DedeUserID=1".into());
+    h.key("ENTER");
+    assert!(matches!(
+        &h.app.nav.pending,
+        Some(NavCommand::Collection(model::VideoSource::Author(owner))) if owner.mid == "42"
+    ));
+}
+
+#[test]
+fn search_clear_history_requires_confirm_and_reset_clears_orders() {
+    let mut h = Harness::new();
+    h.app.request_nav(NavCommand::Search);
+    h.app.navigate();
+    h.app.search.history = vec!["历史1".into(), "历史2".into()];
+    h.app.search.hotwords = vec!["热词1".into()];
+    h.app.search.hotwords_loaded = true;
+    h.sync();
+
+    // 移到热搜行时槽位 3 为「清空」，触发 Confirm 二次确认弹窗
+    h.key("DOWN");
+    h.key("DOWN");
+    assert_eq!(h.app.search.input_sel, 4);
+    h.key("7");
+    assert!(h.app.overlays.confirm.is_some());
+    h.key("ESC");
+    assert!(h.app.overlays.confirm.is_none());
+    assert_eq!(h.app.search.history.len(), 2);
+
+    h.key("7");
+    h.key("RIGHT");
+    h.key("ENTER");
+    assert!(h.app.overlays.confirm.is_none());
+    assert!(h.app.search.history.is_empty());
+
+    // 排序状态在结果页按返回后重置回默认值
+    h.app.search.phase = search::SearchPhase::Results;
+    h.app.search.video_order = model::SearchVideoOrder::Dm;
+    h.app.search.user_order = model::SearchUserOrder::Fans;
+    h.key("ESC");
+    assert_eq!(h.app.search.video_order, model::SearchVideoOrder::TotalRank);
+    assert_eq!(h.app.search.user_order, model::SearchUserOrder::Default);
+}
+
+#[test]
+fn search_voice_failure_restores_query_and_ignores_space_release() {
+    use crate::voice::Event;
+
+    let mut h = Harness::new();
+    h.app.request_nav(NavCommand::Search);
+    h.app.navigate();
+    h.key("UP");
+    for ch in "原关键词".chars() {
+        h.key(&format!("CHAR:{ch}"));
+    }
+    h.key("ESC");
+
+    // 按住槽位 2 开始录音时，松开 Space 不会结束录音
+    h.key("6");
+    assert_eq!(h.app.search.voice_phase, search::SearchVoicePhase::Recording);
+    assert!(h.app.search.query.is_empty());
+    h.key("SPACE_UP");
+    assert_eq!(h.app.search.voice_phase, search::SearchVoicePhase::Recording);
+
+    let req = h.app.search.voice_request;
+    h.key("6_UP");
+    assert_eq!(h.app.search.voice_phase, search::SearchVoicePhase::Finishing);
+    h.app.handle_message(Msg::Voice(
+        req,
+        Event::Ended {
+            reason: "normal".into(),
+        },
+    ));
+    assert_eq!(h.app.search.voice_phase, search::SearchVoicePhase::Idle);
+    assert_eq!(h.app.search.query, "原关键词");
+
+    // 识别报错同样恢复原关键词
+    h.key("6");
+    let req = h.app.search.voice_request;
+    h.app.handle_message(Msg::Voice(
+        req,
+        Event::Error {
+            message: "mic err".into(),
+        },
+    ));
+    assert_eq!(h.app.search.query, "原关键词");
+}
+
+#[test]
+fn search_long_query_scroll_keeps_margin_when_editing_middle() {
+    let mut h = Harness::new();
+    h.app.request_nav(NavCommand::Search);
+    h.app.navigate();
+    h.key("UP");
+
+    for _ in 0..32 {
+        h.key("CHAR:测");
+    }
+    h.sync();
+    let ui = h.app.ui.clone_strong();
+    let g_search = ui.global::<crate::Search>();
+    let end_cursor = g_search.get_cursor_x();
+    let end_shift = g_search.get_text_shift();
+    assert!(end_shift > 0.0);
+    assert!(end_cursor - end_shift <= 282.0);
+
+    // 左移几步使光标离开右边界：视图偏移应保持，光标可见且留出右侧文字
+    for _ in 0..8 {
+        h.key("LEFT");
+        h.key("LEFT_UP");
+    }
+    h.sync();
+    let mid_cursor = g_search.get_cursor_x();
+    let mid_shift = g_search.get_text_shift();
+    assert_eq!(mid_shift, end_shift);
+    assert!(mid_cursor - mid_shift > 28.0);
+    assert!(mid_cursor - mid_shift < 260.0);
+
+    // 继续左移越过左安全边距时，滚动窗口平滑跟随向左，且仍保留左余量
+    for _ in 0..16 {
+        h.key("LEFT");
+        h.key("LEFT_UP");
+    }
+    h.sync();
+    let left_cursor = g_search.get_cursor_x();
+    let left_shift = g_search.get_text_shift();
+    assert!(left_shift < mid_shift);
+    assert!(left_cursor - left_shift >= 28.0 || left_shift == 0.0);
 }
