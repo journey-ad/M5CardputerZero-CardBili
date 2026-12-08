@@ -10,6 +10,7 @@
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fmt::Display;
+#[cfg(not(test))]
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::OnceLock;
 
@@ -92,14 +93,30 @@ impl<'de> Deserialize<'de> for Language {
     }
 }
 
+#[cfg(not(test))]
 static CURRENT: AtomicU8 = AtomicU8::new(0);
 
+#[cfg(test)]
+thread_local! {
+    static CURRENT: std::cell::Cell<Language> = const { std::cell::Cell::new(Language::ZhHans) };
+}
+
 pub fn set(language: Language) {
+    #[cfg(not(test))]
     CURRENT.store(language.index() as u8, Ordering::Relaxed);
+    #[cfg(test)]
+    CURRENT.with(|cell| cell.set(language));
 }
 
 pub fn current() -> Language {
-    Language::from_index(CURRENT.load(Ordering::Relaxed) as i32)
+    #[cfg(not(test))]
+    {
+        Language::from_index(CURRENT.load(Ordering::Relaxed) as i32)
+    }
+    #[cfg(test)]
+    {
+        CURRENT.with(|cell| cell.get())
+    }
 }
 
 fn catalog(language: Language) -> Option<&'static HashMap<String, String>> {
@@ -217,14 +234,12 @@ fn unquote(quoted: &str) -> String {
 
 #[cfg(test)]
 pub fn with_language_guard<R>(lang: Language, f: impl FnOnce() -> R) -> R {
-    static TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
     struct Restore(Language);
     impl Drop for Restore {
         fn drop(&mut self) {
             set(self.0);
         }
     }
-    let _lock = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let _restore = Restore(current());
     set(lang);
     f()
@@ -324,5 +339,17 @@ mod tests {
         assert_eq!(Language::parse("ko_KR"), Some(Language::Ko));
         assert_eq!(Language::parse("zh-tw"), None);
         assert_eq!(Language::parse("unknown"), None);
+    }
+
+    #[test]
+    fn test_language_is_isolated_per_thread() {
+        with_language_guard(Language::Ko, || {
+            assert_eq!(tr("返回"), "뒤로");
+            let other = std::thread::spawn(|| (current(), tr("返回").to_string()))
+                .join()
+                .unwrap();
+            assert_eq!(other, (Language::ZhHans, "返回".to_string()));
+        });
+        assert_eq!(current(), Language::ZhHans);
     }
 }
