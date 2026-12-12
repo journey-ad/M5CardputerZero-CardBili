@@ -23,6 +23,10 @@ pub struct Settings {
     pub voice_backend: crate::voice::Backend,
     pub voice_punctuation: crate::voice::Punctuation,
     pub voice_add_spaces: bool,
+    /// 已展示过版本说明的版本号
+    pub notes_version: String,
+    /// 每天检查一次新版本并弹窗提示
+    pub auto_update: bool,
 }
 
 impl Default for Settings {
@@ -43,6 +47,8 @@ impl Default for Settings {
             voice_backend: crate::voice::Backend::default(),
             voice_punctuation: crate::voice::Punctuation::default(),
             voice_add_spaces: false,
+            notes_version: String::new(),
+            auto_update: true,
         }
     }
 }

@@ -90,6 +90,13 @@ impl App {
             return;
         }
         match row.item {
+            SettingsItem::AutoUpdate => {
+                self.settings.auto_update = !self.settings.auto_update;
+                self.settings_changed = true;
+                if self.settings.auto_update {
+                    self.check_update();
+                }
+            }
             SettingsItem::VoiceAddSpaces => {
                 self.settings.voice_add_spaces = !self.settings.voice_add_spaces;
                 self.settings_changed = true;

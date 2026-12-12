@@ -7,7 +7,7 @@ import { Text } from "../base/text.slint";
 export enum SettingsItem {
     list-style, danmaku, danmaku-opacity, menu-position, record-history,
     debug-log, cdn, cache, about, emoji-style, pixel-optimize, scale-algorithm, language, title-translate,
-    voice-backend, voice-punctuation, voice-add-spaces,
+    voice-backend, voice-punctuation, voice-add-spaces, auto-update,
 }
 
 export enum SettingsKind { choice, toggle, action }
@@ -42,6 +42,28 @@ export global SettingsChoice {
 }
 
 export global SettingsPage {
+    in-out property <bool> auto-update-supported: true;
+    property <[SettingsRow]> advanced-rows-full: [
+        { item: SettingsItem.auto-update, label: I18n.tr("自动检查更新"), kind: SettingsKind.toggle, checked: Preferences.auto-update },
+        { item: SettingsItem.debug-log, label: I18n.tr("调试日志"), kind: SettingsKind.toggle, checked: Preferences.debug-log },
+        { item: SettingsItem.cdn, label: I18n.tr("CDN 设置"), kind: SettingsKind.action, value: Preferences.cdn-name },
+        { item: SettingsItem.pixel-optimize, label: I18n.tr("像素优化"), kind: SettingsKind.toggle, checked: Preferences.pixel-optimize },
+        {
+            item: SettingsItem.scale-algorithm, label: I18n.tr("采样算法"), kind: SettingsKind.choice,
+            value: Preferences.pixel-optimize ? I18n.tr("随像素优化") : Preferences.scale-algorithm-name,
+            disabled: Preferences.pixel-optimize,
+        },
+    ];
+    property <[SettingsRow]> advanced-rows-basic: [
+        { item: SettingsItem.debug-log, label: I18n.tr("调试日志"), kind: SettingsKind.toggle, checked: Preferences.debug-log },
+        { item: SettingsItem.cdn, label: I18n.tr("CDN 设置"), kind: SettingsKind.action, value: Preferences.cdn-name },
+        { item: SettingsItem.pixel-optimize, label: I18n.tr("像素优化"), kind: SettingsKind.toggle, checked: Preferences.pixel-optimize },
+        {
+            item: SettingsItem.scale-algorithm, label: I18n.tr("采样算法"), kind: SettingsKind.choice,
+            value: Preferences.pixel-optimize ? I18n.tr("随像素优化") : Preferences.scale-algorithm-name,
+            disabled: Preferences.pixel-optimize,
+        },
+    ];
     out property <[SettingsGroupData]> groups: [
         // 外观设置
         {
@@ -77,16 +99,7 @@ export global SettingsPage {
         // 进阶设置
         {
             title: I18n.tr("进阶设置"),
-            rows: [
-                { item: SettingsItem.debug-log, label: I18n.tr("调试日志"), kind: SettingsKind.toggle, checked: Preferences.debug-log },
-                { item: SettingsItem.cdn, label: I18n.tr("CDN 设置"), kind: SettingsKind.action, value: Preferences.cdn-name },
-                { item: SettingsItem.pixel-optimize, label: I18n.tr("像素优化"), kind: SettingsKind.toggle, checked: Preferences.pixel-optimize },
-                {
-                    item: SettingsItem.scale-algorithm, label: I18n.tr("采样算法"), kind: SettingsKind.choice,
-                    value: Preferences.pixel-optimize ? I18n.tr("随像素优化") : Preferences.scale-algorithm-name,
-                    disabled: Preferences.pixel-optimize,
-                },
-            ],
+            rows: self.auto-update-supported ? self.advanced-rows-full : self.advanced-rows-basic,
         },
     ];
     in-out property <int> first-line: 0;

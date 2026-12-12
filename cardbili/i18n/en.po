@@ -1424,3 +1424,45 @@ msgstr "Clear search history"
 
 msgid "是否确认清空全部搜索历史？"
 msgstr "Clear all search history?"
+
+msgid "版本说明"
+msgstr "Release notes"
+
+msgid "暂无版本说明"
+msgstr "No release notes"
+
+msgid "新版本 v{} 已就绪"
+msgstr "v{} is ready"
+
+msgid "新版本将在下次启动时生效"
+msgstr "The new version takes effect on next launch"
+
+msgid "立即重启"
+msgstr "Restart now"
+
+msgid "自动检查更新"
+msgstr "Auto-check updates"
+
+msgid "版本说明 v{}"
+msgstr "Release notes v{}"
+
+msgid "稍后重启"
+msgstr "Restart later"
+
+msgid "发现新版本 v{}"
+msgstr "New version v{} available"
+
+msgid "暂不更新"
+msgstr "Skip"
+
+msgid "立即更新"
+msgstr "Update now"
+
+msgid "有新版本可供更新"
+msgstr "A new version is available"
+
+msgid "正在后台下载 v{}…"
+msgstr "Downloading v{}…"
+
+msgid "更新失败，请稍后重试"
+msgstr "Update failed, please retry later"

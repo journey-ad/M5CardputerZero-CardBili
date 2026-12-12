@@ -62,7 +62,8 @@ echo "== 重启应用与启动器 =="
 "${SSH[@]}" sh -s <<'EOF'
 BIN=$(sed -n "s/^Exec=//p" /usr/share/APPLaunch/applications/cardbili.desktop)
 if [ -n "$BIN" ]; then
-    sudo -n pkill -f -- "$BIN" 2>/dev/null || pkill -f -- "$BIN" 2>/dev/null || true
+    NAME=$(basename -- "$BIN")
+    sudo -n pkill -f -- "/$NAME($|[[:space:]])" 2>/dev/null || pkill -f -- "/$NAME($|[[:space:]])" 2>/dev/null || true
 fi
 export XDG_RUNTIME_DIR=/run/user/$(id -u)
 export DBUS_SESSION_BUS_ADDRESS=unix:path=$XDG_RUNTIME_DIR/bus

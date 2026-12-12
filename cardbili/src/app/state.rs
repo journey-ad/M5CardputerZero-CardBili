@@ -223,6 +223,23 @@ impl PlaybackState {
     }
 }
 
+/// 自更新状态
+#[derive(Default)]
+pub(super) struct UpdateState {
+    /// 后台正在检查最新版本号
+    pub(super) checking: bool,
+    /// 后台正在下载并安装用户确认的新版本
+    pub(super) installing: bool,
+    /// 检查发现、等待弹窗询问的新版本
+    pub(super) available: Option<crate::update::Latest>,
+    /// 当前弹窗正在询问的新版本
+    pub(super) pending: Option<crate::update::Latest>,
+    /// 已安装待重启的新版本
+    pub(super) ready: Option<crate::update::Installed>,
+    /// 退出后重启进入新版本
+    pub(super) restart: bool,
+}
+
 /// 状态文案与视图差分同步缓存
 pub(super) struct StatusState {
     pub(super) text: String,
@@ -246,6 +263,7 @@ pub(super) struct App {
     pub(super) account: AccountState,
     pub(super) nav: NavigationState,
     pub(super) overlays: overlays::OverlayState,
+    pub(super) update: UpdateState,
     pub(super) input: input::InputState,
     pub(super) home: HomeState,
     pub(super) detail: DetailState,
@@ -324,6 +342,8 @@ impl App {
         crate::emoji::install(&ui);
         let meta = ui.global::<crate::Meta>();
         meta.set_version(format!("v{}", env!("CARGO_PKG_VERSION")).into());
+        ui.global::<crate::SettingsPage>()
+            .set_auto_update_supported(!cfg!(feature = "desktop"));
 
         let mid = cookies
             .as_deref()
@@ -340,6 +360,7 @@ impl App {
             tx,
             settings,
             settings_changed: false,
+            update: UpdateState::default(),
             launch: launch::LaunchOptions::default(),
             placeholder,
             account: AccountState {

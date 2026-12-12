@@ -73,10 +73,26 @@ export global Meta {
     in-out property <length> about-scroll: 0px;
 }
 
+// 版本说明与更新提示弹窗
+export global Notes {
+    in-out property <bool> open: false;
+    in-out property <string> title: "";
+    in-out property <string> body: "";
+    in-out property <length> scroll: 0px;
+    in-out property <length> content-h: 0px;
+    // 双按钮文案，留空时显示单按钮「知道了」
+    in-out property <string> cancel-label: "";
+    in-out property <string> confirm-label: "";
+    in-out property <bool> selected: false;
+    // 参数为 true 表示确认右侧主操作按钮
+    callback result(bool);
+}
+
 // 应用设置展示模型（选项文案由 Rust 统一生成并同步）
 export global Preferences {
     in-out property <bool> danmaku-default: true;
     in-out property <bool> record-history: true;
+    in-out property <bool> auto-update: true;
     in-out property <bool> debug-log: false;
     in-out property <bool> color-emoji: true;
     in-out property <bool> pixel-optimize: false;

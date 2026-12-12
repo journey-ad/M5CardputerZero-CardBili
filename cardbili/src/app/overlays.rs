@@ -8,6 +8,7 @@ pub(in crate::app) enum ActiveOverlay {
     VoiceInput,
     SettingsChoice,
     Confirm,
+    Notes,
     SuperChat,
     LiveAreas,
     Cdn,
@@ -32,6 +33,26 @@ pub(in crate::app) struct ConfirmModal {
     pub title: String,
     pub message: String,
     pub label: String,
+    pub selected: bool,
+}
+
+#[derive(Default, Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::app) enum NotesAction {
+    #[default]
+    Close,
+    Update,
+    Restart,
+}
+
+#[derive(Default, Clone, PartialEq)]
+pub(in crate::app) struct NotesModal {
+    pub title: String,
+    pub body: String,
+    pub scroll: f32,
+    pub action: NotesAction,
+    pub cancel_label: String,
+    pub confirm_label: String,
+    /// 双按钮模式下选中右侧主按钮
     pub selected: bool,
 }
 
@@ -116,6 +137,7 @@ struct OverlaySync {
     voice_open: bool,
     settings_choice: Option<SettingsChoiceModal>,
     confirm: Option<ConfirmModal>,
+    notes: Option<NotesModal>,
     super_chat: SuperChatModal,
     live_areas: LiveAreasModal,
     cdn: CdnSync,
@@ -132,6 +154,7 @@ pub(in crate::app) struct OverlayState {
     pub voice: Option<crate::voice::Session>,
     pub settings_choice: Option<SettingsChoiceModal>,
     pub confirm: Option<ConfirmModal>,
+    pub notes: Option<NotesModal>,
     pub super_chat: SuperChatModal,
     pub live_areas: LiveAreasModal,
     pub cdn: CdnModal,
@@ -152,6 +175,9 @@ impl App {
         }
         if self.overlays.confirm.is_some() {
             return Some(ActiveOverlay::Confirm);
+        }
+        if self.overlays.notes.is_some() {
+            return Some(ActiveOverlay::Notes);
         }
         if self.overlays.super_chat.open {
             return Some(ActiveOverlay::SuperChat);
@@ -179,6 +205,7 @@ impl App {
         !self.overlays.composer.is_open()
             && self.overlays.settings_choice.is_none()
             && self.overlays.confirm.is_none()
+            && self.overlays.notes.is_none()
             && !self.overlays.super_chat.open
             && !self.is_search_typing()
             && (self.nav.page != Page::Player || self.overlays.sections.open)
@@ -252,6 +279,34 @@ impl App {
             dialog.set_open(false);
         }
         self.overlays.synced.confirm = self.overlays.confirm.clone();
+    }
+
+    fn sync_notes(&mut self) {
+        if self.overlays.synced.notes == self.overlays.notes {
+            return;
+        }
+        let dialog = self.ui.global::<crate::Notes>();
+        if let Some(modal) = &self.overlays.notes {
+            let prev = self.overlays.synced.notes.as_ref();
+            if prev.is_none_or(|p| p.title != modal.title) {
+                dialog.set_title(modal.title.as_str().into());
+            }
+            if prev.is_none_or(|p| p.body != modal.body) {
+                dialog.set_body(modal.body.as_str().into());
+            }
+            dialog.set_scroll(modal.scroll);
+            if prev.is_none_or(|p| p.cancel_label != modal.cancel_label) {
+                dialog.set_cancel_label(modal.cancel_label.as_str().into());
+            }
+            if prev.is_none_or(|p| p.confirm_label != modal.confirm_label) {
+                dialog.set_confirm_label(modal.confirm_label.as_str().into());
+            }
+            dialog.set_selected(modal.selected);
+            dialog.set_open(true);
+        } else {
+            dialog.set_open(false);
+        }
+        self.overlays.synced.notes = self.overlays.notes.clone();
     }
 
     fn sync_player_overlays(&mut self) {
@@ -400,6 +455,7 @@ impl App {
         self.sync_voice_open();
         self.sync_settings_choice();
         self.sync_confirm();
+        self.sync_notes();
         self.sync_super_chat_overlay();
         self.sync_live_areas_overlay();
         self.sync_cdn_overlay();

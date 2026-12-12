@@ -18,6 +18,8 @@ fn old_settings_keep_new_field_defaults() {
         crate::voice::Punctuation::OmitTrailing
     );
     assert!(!settings.voice_add_spaces);
+    assert!(settings.notes_version.is_empty());
+    assert!(settings.auto_update);
 }
 
 #[test]
@@ -27,7 +29,8 @@ fn settings_round_trip_preserves_every_field() {
         "menu_position": 2, "record_history": false, "debug_log": true,
         "color_emoji": false, "cdn": "ali", "pixel_optimize": true,
         "scale_algorithm": 4, "language": "zh-hans", "translate_provider": 0, "voice_backend": "doubao",
-        "voice_punctuation": "spaces", "voice_add_spaces": true
+        "voice_punctuation": "spaces", "voice_add_spaces": true,
+        "notes_version": "", "auto_update": false
     });
     let settings: Settings = serde_json::from_value(value.clone()).unwrap();
     assert_eq!(serde_json::to_value(settings).unwrap(), value);

@@ -8,6 +8,7 @@ impl App {
         self.tick_like();
         self.tick_search();
         self.report_history(false, false);
+        self.tick_update();
 
         if let Some(until) = self.status.bar_until {
             if Instant::now() >= until {

@@ -1,6 +1,8 @@
 use super::input::{evdev, Dir, Key};
 use super::navigation::{NavCommand, PostLoginTarget};
-use super::overlays::{ActiveOverlay, ConfirmModal, PlayerMenuModal, SettingsChoiceModal};
+use super::overlays::{
+    ActiveOverlay, ConfirmModal, NotesAction, NotesModal, PlayerMenuModal, SettingsChoiceModal,
+};
 use super::*;
 
 #[test]
@@ -138,6 +140,8 @@ fn overlay_priority_and_player_submenu_stay_in_sync_across_frames() {
     assert_eq!(h.app.active_overlay(), Some(ActiveOverlay::LiveAreas));
     h.app.overlays.super_chat.open = true;
     assert_eq!(h.app.active_overlay(), Some(ActiveOverlay::SuperChat));
+    h.app.overlays.notes = Some(NotesModal::default());
+    assert_eq!(h.app.active_overlay(), Some(ActiveOverlay::Notes));
     h.app.overlays.confirm = Some(ConfirmModal {
         action: confirmation::Action::ClearCache,
         title: "标题".into(),
@@ -339,7 +343,17 @@ fn all_overlays_sync_every_field_and_remain_idempotent() {
         label: "清理".into(),
         selected: true,
     });
-    // 4. SuperChat
+    // 4. Notes
+    h.app.overlays.notes = Some(NotesModal {
+        title: "新版本 v0.4.0 已就绪".into(),
+        body: "说明正文".into(),
+        scroll: 12.0,
+        action: NotesAction::Restart,
+        cancel_label: "稍后重启".into(),
+        confirm_label: "立即重启".into(),
+        selected: false,
+    });
+    // 5. SuperChat
     ui.global::<crate::SuperChat>().set_content_h(260.0);
     ui.global::<crate::SuperChat>().set_viewport_h(100.0);
     h.app.overlays.super_chat.available = true;
@@ -413,6 +427,15 @@ fn all_overlays_sync_every_field_and_remain_idempotent() {
         assert_eq!(confirm.get_message(), "确认清理？");
         assert_eq!(confirm.get_label(), "清理");
         assert!(confirm.get_selected());
+
+        let notes = ui.global::<crate::Notes>();
+        assert!(notes.get_open());
+        assert_eq!(notes.get_title(), "新版本 v0.4.0 已就绪");
+        assert_eq!(notes.get_body(), "说明正文");
+        assert_eq!(notes.get_scroll(), 12.0);
+        assert_eq!(notes.get_cancel_label(), "稍后重启");
+        assert_eq!(notes.get_confirm_label(), "立即重启");
+        assert!(!notes.get_selected());
 
         let sc = ui.global::<crate::SuperChat>();
         assert!(sc.get_available());
@@ -521,4 +544,151 @@ fn playback_session_switches_exclusively_between_vod_and_live() {
     assert!(!h.app.playback.session.is_live());
     assert!(h.app.playback.session.current_vod().is_none());
     assert!(h.app.playback.session.current_live().is_none());
+}
+
+#[test]
+fn update_prompt_asks_before_download_then_prompts_restart() {
+    let mut h = Harness::new();
+    h.key("DOWN");
+    assert!(h.app.input.direction_hold.is_some());
+
+    let sample_latest = |version: &str| crate::update::Latest {
+        version: version.into(),
+        sha256: "0".repeat(64),
+        notes: "### 新增\n- 支持更多功能".into(),
+        downloads: crate::update::Downloads {
+            cn: "http://127.0.0.1/cn.deb".into(),
+            global: "http://127.0.0.1/global.deb".into(),
+        },
+    };
+
+    // 检查发现新版本时先弹窗询问，默认选中「暂不更新」
+    h.app.update.checking = true;
+    h.app.update_available(Ok(Some(sample_latest("0.9.0"))));
+    assert!(!h.app.update.checking);
+    h.app.tick_update();
+
+    assert!(h.app.input.direction_hold.is_none());
+    let modal = h.app.overlays.notes.as_ref().unwrap();
+    assert_eq!(modal.action, NotesAction::Update);
+    assert_eq!(modal.cancel_label, "暂不更新");
+    assert_eq!(modal.confirm_label, "立即更新");
+    assert!(!modal.selected);
+
+    // 默认选中「暂不更新」，按回车关闭弹窗
+    h.key("ENTER");
+    assert!(h.app.overlays.notes.is_none());
+    assert!(!h.app.update.installing);
+    assert!(h.app.update.pending.is_none());
+
+    // 切换到「立即更新」并确认，开始后台下载并显示状态提示
+    h.app.update_available(Ok(Some(sample_latest("0.9.0"))));
+    h.app.tick_update();
+    h.key("RIGHT");
+    assert!(h.app.overlays.notes.as_ref().unwrap().selected);
+    h.key("ENTER");
+    assert!(h.app.overlays.notes.is_none());
+    assert!(h.app.update.pending.is_none());
+    assert_eq!(
+        h.app.ui.global::<crate::Status>().get_bar().as_str(),
+        "正在后台下载 v0.9.0…"
+    );
+    #[cfg(not(feature = "desktop"))]
+    assert!(h.app.update.installing);
+
+    // 安装失败时清除安装状态并提示错误
+    h.app.update.installing = true;
+    h.app.update_installed(Err("network error".into()));
+    assert!(!h.app.update.installing);
+    assert_eq!(
+        h.app.ui.global::<crate::Status>().get_bar().as_str(),
+        "更新失败，请稍后重试"
+    );
+
+    // 安装成功后弹出重启提示，默认选中「稍后重启」
+    h.app.update.installing = true;
+    h.app.update_installed(Ok(crate::update::Installed {
+        version: "0.9.0".into(),
+        notes: "### 新增\n- 支持更多功能".into(),
+    }));
+    assert!(!h.app.update.installing);
+    h.app.tick_update();
+    let modal = h.app.overlays.notes.as_ref().unwrap();
+    assert_eq!(modal.action, NotesAction::Restart);
+    assert_eq!(modal.cancel_label, "稍后重启");
+    assert_eq!(modal.confirm_label, "立即重启");
+    assert!(!modal.selected);
+
+    h.key("ENTER");
+    assert!(h.app.overlays.notes.is_none());
+    assert!(!h.app.update.restart);
+    assert!(!h.app.quit);
+
+    // 切到「立即重启」并确认触发重启
+    h.app.update_installed(Ok(crate::update::Installed {
+        version: "0.9.1".into(),
+        notes: String::new(),
+    }));
+    h.app.tick_update();
+    h.key("RIGHT");
+    assert!(h.app.overlays.notes.as_ref().unwrap().selected);
+    h.key("ENTER");
+    assert!(h.app.update.restart);
+    assert!(h.app.quit);
+}
+
+#[test]
+fn notes_modal_supports_hold_scrolling() {
+    let mut h = Harness::new();
+    h.app.open_notes();
+    h.sync();
+    h.app.ui.global::<crate::Notes>().set_content_h(300.0);
+
+    h.key("DOWN");
+    assert!(h.app.input.direction_hold.is_some());
+    assert_eq!(h.app.overlays.notes.as_ref().unwrap().scroll, 20.0);
+
+    h.app.input.direction_hold.as_mut().unwrap().repeat_at = Instant::now();
+    h.app.tick_input();
+    assert_eq!(h.app.overlays.notes.as_ref().unwrap().scroll, 40.0);
+}
+
+#[test]
+fn settings_page_visibility_and_direct_launch_skip_notes() {
+    let mut h = Harness::new();
+    let has_auto_update = h
+        .app
+        .ui
+        .global::<crate::SettingsPage>()
+        .get_groups()
+        .iter()
+        .any(|group| {
+            group
+                .rows
+                .iter()
+                .any(|row| row.item == crate::SettingsItem::AutoUpdate)
+        });
+    #[cfg(feature = "desktop")]
+    assert!(!has_auto_update);
+    #[cfg(not(feature = "desktop"))]
+    assert!(has_auto_update);
+
+    // 带定向页面参数启动时跳过首次版本说明
+    h.app.settings.notes_version.clear();
+    h.app.settings.auto_update = false;
+    h.app.launch.about = true;
+    h.app.init_update();
+    assert!(h.app.overlays.notes.is_none());
+    assert!(!h.app.update.checking);
+    assert!(h.app.settings.notes_version.is_empty());
+
+    // 设置了运行截止时间时跳过后台更新检查，检查进行中时跳过重复请求
+    h.app.settings.auto_update = true;
+    h.app.deadline = Some(Instant::now() + Duration::from_secs(5));
+    h.app.init_update();
+    assert!(!h.app.update.checking);
+
+    h.app.update.checking = true;
+    h.app.check_update();
+    assert!(h.app.update.checking);
 }

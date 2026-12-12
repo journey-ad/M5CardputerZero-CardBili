@@ -150,6 +150,8 @@ def main():
     DIST.mkdir(exist_ok=True)
     manifest = json.loads((ROOT / "app-builder.json").read_text())
     rules = check_metadata(manifest)
+    notes = ROOT / f".github/releases/{manifest['version']}.md"
+    require(notes.is_file(), f"缺少版本说明：{notes.relative_to(ROOT)}")
     if args.deb:
         check_package(args.deb.resolve(), manifest, rules)
 

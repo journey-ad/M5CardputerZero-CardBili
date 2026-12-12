@@ -149,6 +149,7 @@ impl App {
         preferences.set_emoji_style_sample(EMOJI_STYLE_SAMPLE.into());
         preferences.set_language_name(language.label().into());
         preferences.set_record_history(self.settings.record_history);
+        preferences.set_auto_update(self.settings.auto_update);
         preferences.set_debug_log(self.settings.debug_log);
         preferences.set_color_emoji(self.settings.color_emoji);
         preferences.set_pixel_optimize(self.settings.pixel_optimize);
@@ -216,7 +217,10 @@ impl App {
             Some(ActiveOverlay::Help) => {
                 return [None, None, None, None, Some(menu::Action::Back)];
             }
-            Some(ActiveOverlay::Confirm | ActiveOverlay::PlayerMenu) | None => {}
+            Some(
+                ActiveOverlay::Confirm | ActiveOverlay::PlayerMenu | ActiveOverlay::Notes,
+            )
+            | None => {}
         }
 
         if self.nav.page == Page::Search {

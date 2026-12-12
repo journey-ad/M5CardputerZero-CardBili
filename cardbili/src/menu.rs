@@ -33,11 +33,12 @@ pub enum Action {
     Sort,
     Delete,
     Input,
+    Changelog,
 }
 
 impl Action {
     #[cfg(test)]
-    pub const ALL: [Self; 31] = [
+    pub const ALL: [Self; 32] = [
         Self::Sections,
         Self::Select,
         Self::SpeedTest,
@@ -69,6 +70,7 @@ impl Action {
         Self::Sort,
         Self::Delete,
         Self::Input,
+        Self::Changelog,
     ];
     pub fn label(self) -> &'static str {
         match self {
@@ -103,6 +105,7 @@ impl Action {
             Self::Sort => crate::i18n::tr("排序"),
             Self::Delete => crate::i18n::tr("删除"),
             Self::Input => crate::i18n::tr("输入"),
+            Self::Changelog => crate::i18n::tr("版本说明"),
         }
     }
 }
@@ -163,7 +166,10 @@ pub fn actions(
             slots[first] = Some(Refresh);
             slots[last] = Some(Back);
         }
-        Page::About => slots[last] = Some(Back),
+        Page::About => {
+            slots[3] = Some(Changelog);
+            slots[last] = Some(Back);
+        }
         Page::Favorites => {
             slots[first] = Some(if retry { Retry } else { Open });
             slots[last] = Some(Back);

@@ -10,6 +10,13 @@ pub fn config_dir() -> PathBuf {
     app_dir("XDG_CONFIG_HOME", ".config", "/tmp")
 }
 
+/// 用户数据目录，存放自更新安装的程序
+#[cfg(not(windows))]
+#[cfg_attr(feature = "desktop", allow(dead_code))]
+pub fn data_dir() -> PathBuf {
+    app_dir("XDG_DATA_HOME", ".local/share", "/var/tmp")
+}
+
 #[cfg(not(windows))]
 pub fn cache_dir() -> PathBuf {
     app_dir("XDG_CACHE_HOME", ".cache", "/var/tmp")

@@ -26,6 +26,7 @@ mod search;
 mod sections;
 mod state;
 mod tick;
+mod update;
 mod view;
 
 use crate::model::{CoverSource, FeedSource};
@@ -69,7 +70,8 @@ pub(crate) fn set_language(ui: &crate::AppWindow, language: crate::i18n::Languag
     refresh_tab_label_max_width(ui);
 }
 
-pub fn run(settings: Settings) {
+/// 返回 true 表示需要重启进入新版本
+pub fn run(settings: Settings) -> bool {
     crate::cache::init();
     let (tx, rx) = mpsc::channel();
     let (input_tx, input_rx) = mpsc::channel();
@@ -85,6 +87,7 @@ pub fn run(settings: Settings) {
     ui.show().expect("show");
     connect_ui(&ui, tx.clone(), input_tx);
     let mut app = App::new(ui, tx, settings);
+    app.init_update();
     #[cfg(feature = "desktop")]
     if !crate::diagnostics::ffmpeg_available() {
         #[cfg(windows)]
@@ -110,6 +113,8 @@ pub fn run(settings: Settings) {
         );
     }
     let mut pending = None;
+    #[cfg(not(feature = "desktop"))]
+    let mut startup_marked = false;
     while !app.quit {
         let tick_end = Instant::now() + Duration::from_millis(16);
         if app
@@ -145,6 +150,11 @@ pub fn run(settings: Settings) {
         if !display.render() {
             break;
         }
+        #[cfg(not(feature = "desktop"))]
+        if !startup_marked {
+            startup_marked = true;
+            crate::update::mark_started();
+        }
         pending = rx
             .recv_timeout(tick_end.saturating_duration_since(Instant::now()))
             .ok();
@@ -155,6 +165,7 @@ pub fn run(settings: Settings) {
         player.stop();
     }
     app.playback.history_reporter.flush();
+    app.update.restart
 }
 
 fn connect_ui(ui: &AppWindow, tx: mpsc::Sender<Msg>, input_tx: mpsc::Sender<InputEvent>) {
@@ -240,8 +251,14 @@ fn connect_ui(ui: &AppWindow, tx: mpsc::Sender<Msg>, input_tx: mpsc::Sender<Inpu
         });
     }
 
+    let confirm_tx = tx.clone();
     ui.global::<crate::Confirm>().on_result(move |accepted| {
-        let _ = tx.send(Msg::Confirmed(accepted));
+        let _ = confirm_tx.send(Msg::Confirmed(accepted));
+    });
+
+    let notes_tx = tx.clone();
+    ui.global::<crate::Notes>().on_result(move |accepted| {
+        let _ = notes_tx.send(Msg::NotesResult(accepted));
     });
 
     {

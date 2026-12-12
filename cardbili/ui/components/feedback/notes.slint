@@ -1,0 +1,73 @@
+import { Text } from "../base/text.slint";
+import { ScrollBar } from "../base/scroll.slint";
+import { Notes, I18n } from "../../state.slint";
+import { Theme } from "../../theme.slint";
+
+// 版本说明弹窗，正文可滚动
+export component NotesDialog inherits Rectangle {
+    width: 100%; height: 100%; background: Theme.backdrop;
+    TouchArea {}
+
+    Rectangle {
+        x: 12px; y: (parent.height - self.height) / 2;
+        width: parent.width - 24px; height: 156px;
+        background: Theme.surface;
+        border-radius: 5px; border-width: 1px; border-color: Theme.border;
+
+        Text {
+            x: 12px; y: 8px; width: parent.width - 24px; height: 16px;
+            text: Notes.title; color: Theme.text-primary; font-size: Theme.size-md;
+            horizontal-alignment: center; overflow: elide;
+        }
+
+        // 高度与 app/update.rs 的 NOTES_VIEWPORT 保持一致
+        Rectangle {
+            x: 12px; y: 26px; width: parent.width - 30px; height: 104px; clip: true;
+            body := Text {
+                x: 0px; y: -Notes.scroll; width: parent.width;
+                text: Notes.body; color: #a8b4c9;
+                font-size: Theme.size-sm; font-family: Theme.font-sm;
+                wrap: word-wrap;
+            }
+            property <length> _content-h: body.preferred-height;
+            changed _content-h => { Notes.content-h = self._content-h; }
+            init => { Notes.content-h = self._content-h; }
+        }
+
+        ScrollBar {
+            x: parent.width - 12px; y: 26px; width: 4px; height: 104px;
+            content-height: Notes.content-h;
+            scroll: Notes.scroll;
+        }
+
+        if Notes.confirm-label == "": Rectangle {
+            x: (parent.width - 88px) / 2; y: 132px; width: 88px; height: 20px;
+            background: #284673; border-radius: 3px;
+            border-width: 1px; border-color: Theme.accent;
+            Text {
+                text: I18n.tr("知道了"); color: Theme.text-primary;
+                font-size: Theme.size-sm; font-family: Theme.font-sm;
+                horizontal-alignment: center; vertical-alignment: center;
+            }
+            TouchArea { clicked => { Notes.result(false); } }
+        }
+
+        // 双按钮操作栏，选中项高亮，与确认弹窗一致
+        if Notes.confirm-label != "": HorizontalLayout {
+            x: 12px; y: 132px; width: parent.width - 24px; height: 20px;
+            alignment: center; spacing: 8px;
+            for label[index] in [Notes.cancel-label, Notes.confirm-label]: Rectangle {
+                width: 88px; height: 20px;
+                background: Notes.selected == (index == 1) ? #284673 : #1b273b;
+                border-radius: 3px; border-width: 1px;
+                border-color: Notes.selected == (index == 1) ? Theme.accent : #35465e;
+                Text {
+                    text: label; color: Theme.text-primary;
+                    font-size: Theme.size-sm; font-family: Theme.font-sm;
+                    horizontal-alignment: center; vertical-alignment: center;
+                }
+                TouchArea { clicked => { Notes.result(index == 1); } }
+            }
+        }
+    }
+}

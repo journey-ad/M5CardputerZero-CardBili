@@ -7,7 +7,19 @@ mod font_cache;
 #[path = "build/ui_fonts.rs"]
 mod ui_fonts;
 
+/// 将当前版本的版本说明写入 OUT_DIR，缺少文件时写入空内容
+fn release_notes() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../.github/releases")
+        .join(format!("{}.md", env!("CARGO_PKG_VERSION")));
+    println!("cargo:rerun-if-changed={}", path.display());
+    let notes = std::fs::read_to_string(&path).unwrap_or_default();
+    let out = std::path::Path::new(&std::env::var("OUT_DIR").unwrap()).join("release-notes.md");
+    std::fs::write(out, notes).expect("写入版本说明");
+}
+
 fn main() {
+    release_notes();
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux")
         && std::env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok("aarch64")
     {

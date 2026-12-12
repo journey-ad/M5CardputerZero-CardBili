@@ -159,6 +159,9 @@ fn secondary_page_actions_leave_left_sidebar_slot_free() {
                 if page == Page::Comments {
                     expected[3] = "发评论";
                 }
+                if page == Page::About {
+                    expected[3] = "版本说明";
+                }
                 assert_eq!(
                     labels(actions(
                         page,

@@ -197,6 +197,10 @@ impl App {
                 self.finish_confirmation(false);
                 return;
             }
+            Some(ActiveOverlay::Notes) => {
+                self.notes_key(Key::Esc);
+                return;
+            }
             _ => {}
         }
         if self.nav.page != Page::Home {
@@ -228,6 +232,10 @@ impl App {
             }
             Some(ActiveOverlay::Confirm) => {
                 self.confirmation_key(key);
+                return;
+            }
+            Some(ActiveOverlay::Notes) if matches!(key, Key::Slot(_)) => {
+                self.notes_key(key);
                 return;
             }
             Some(ActiveOverlay::SuperChat) if matches!(key, Key::Slot(_)) => {
@@ -395,6 +403,10 @@ impl App {
             }
             Some(ActiveOverlay::Confirm) => {
                 self.confirmation_key(key);
+                return;
+            }
+            Some(ActiveOverlay::Notes) => {
+                self.notes_key(key);
                 return;
             }
             Some(ActiveOverlay::SuperChat) => {

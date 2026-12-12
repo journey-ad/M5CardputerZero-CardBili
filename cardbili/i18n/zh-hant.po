@@ -1424,3 +1424,45 @@ msgstr "清空搜尋紀錄"
 
 msgid "是否确认清空全部搜索历史？"
 msgstr "是否確認清空全部搜尋紀錄？"
+
+msgid "版本说明"
+msgstr "版本說明"
+
+msgid "暂无版本说明"
+msgstr "暫無版本說明"
+
+msgid "新版本 v{} 已就绪"
+msgstr "新版本 v{} 已就緒"
+
+msgid "新版本将在下次启动时生效"
+msgstr "新版本將在下次啟動時生效"
+
+msgid "立即重启"
+msgstr "立即重新啟動"
+
+msgid "自动检查更新"
+msgstr "自動檢查更新"
+
+msgid "版本说明 v{}"
+msgstr "版本說明 v{}"
+
+msgid "稍后重启"
+msgstr "稍後重新啟動"
+
+msgid "发现新版本 v{}"
+msgstr "發現新版本 v{}"
+
+msgid "暂不更新"
+msgstr "暫不更新"
+
+msgid "立即更新"
+msgstr "立即更新"
+
+msgid "有新版本可供更新"
+msgstr "有新版本可供更新"
+
+msgid "正在后台下载 v{}…"
+msgstr "正在背景下載 v{}…"
+
+msgid "更新失败，请稍后重试"
+msgstr "更新失敗，請稍後重試"

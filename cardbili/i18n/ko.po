@@ -1424,3 +1424,45 @@ msgstr "검색 기록 비우기"
 
 msgid "是否确认清空全部搜索历史？"
 msgstr "검색 기록을 모두 지울까요?"
+
+msgid "版本说明"
+msgstr "릴리스 노트"
+
+msgid "暂无版本说明"
+msgstr "릴리스 노트가 없습니다"
+
+msgid "新版本 v{} 已就绪"
+msgstr "새 버전 v{} 준비 완료"
+
+msgid "新版本将在下次启动时生效"
+msgstr "새 버전은 다음 실행 시 적용됩니다"
+
+msgid "立即重启"
+msgstr "지금 다시 시작"
+
+msgid "自动检查更新"
+msgstr "업데이트 자동 확인"
+
+msgid "版本说明 v{}"
+msgstr "릴리스 노트 v{}"
+
+msgid "稍后重启"
+msgstr "나중에 다시 시작"
+
+msgid "发现新版本 v{}"
+msgstr "새 버전 v{} 발견"
+
+msgid "暂不更新"
+msgstr "나중에"
+
+msgid "立即更新"
+msgstr "지금 업데이트"
+
+msgid "有新版本可供更新"
+msgstr "새 버전으로 업데이트할 수 있습니다"
+
+msgid "正在后台下载 v{}…"
+msgstr "백그라운드에서 v{} 다운로드 중…"
+
+msgid "更新失败，请稍后重试"
+msgstr "업데이트에 실패했습니다. 잠시 후 다시 시도하세요"

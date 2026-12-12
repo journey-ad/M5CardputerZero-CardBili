@@ -9,8 +9,8 @@ export { MinePage, MineEntry } from "components/panels/mine.slint";
 export { VideoRow, HistoryHeader, SuperChatRow, SearchSuggestRow, SearchUserRow } from "common.slint";
 export { Comments, CommentRow } from "components/video/comments.slint";
 export { EmojiFont, EmojiPlacement } from "components/base/text.slint";
-export { Nav, Layout, ListModel, LiveAreas, Status, Account, Player, Danmaku, SuperChat, Detail, Login, Meta, Preferences, Collection, Menu, Favorite, Following, Confirm, Cdn, Sections, Search, I18n } from "state.slint";
-import { Confirm, Nav, Sections, Layout } from "state.slint";
+export { Nav, Layout, ListModel, LiveAreas, Status, Account, Player, Danmaku, SuperChat, Detail, Login, Meta, Preferences, Collection, Menu, Favorite, Following, Confirm, Notes, Cdn, Sections, Search, I18n } from "state.slint";
+import { Confirm, Nav, Sections, Layout, Notes } from "state.slint";
 import { Page } from "types.slint";
 import { StatusBar } from "components/feedback/status.slint";
 import { BottomBar } from "components/navigation/bottom.slint";
@@ -19,6 +19,7 @@ import { PanelHost } from "components/panels/host.slint";
 export { VoiceInput } from "components/feedback/voice.slint";
 import { VoicePanel, VoiceInput } from "components/feedback/voice.slint";
 import { ConfirmDialog } from "components/feedback/confirm.slint";
+import { NotesDialog } from "components/feedback/notes.slint";
 
 export component AppWindow inherits Window {
     width <=> Layout.window-width;
@@ -41,7 +42,8 @@ export component AppWindow inherits Window {
         x: (parent.width - self.width) / 2;
         y: parent.height - (Nav.page == Page.player ? 50px : 46px);
     }
-    if VoiceInput.open: VoicePanel {}
-    if SettingsChoice.open: SettingsChoicePanel {}
+    if Notes.open: NotesDialog {}
     if Confirm.open: ConfirmDialog {}
+    if SettingsChoice.open: SettingsChoicePanel {}
+    if VoiceInput.open: VoicePanel {}
 }

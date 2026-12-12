@@ -258,6 +258,28 @@ pub fn get(url: &str, cookies: Option<&str>) -> Result<String, String> {
     get_with_headers(url, cookies, &DEFAULT_HEADERS)
 }
 
+/// 下载文件到指定路径，流式写入文件
+#[cfg_attr(feature = "desktop", allow(dead_code))]
+pub fn download(url: &str, path: &std::path::Path, timeout: u64) -> Result<(), String> {
+    let mut response = agent()
+        .get(url)
+        .config()
+        .timeout_connect(Some(Duration::from_secs(15)))
+        .timeout_recv_response(Some(Duration::from_secs(20)))
+        .timeout_per_read(Some(Duration::from_secs(30)))
+        .timeout_global(Some(Duration::from_secs(timeout)))
+        .build()
+        .call()
+        .map_err(|error| error.to_string())?;
+    if !response.status().is_success() {
+        return Err(format!("HTTP {}", response.status().as_u16()));
+    }
+    let mut file = std::fs::File::create(path).map_err(|error| error.to_string())?;
+    std::io::copy(&mut response.body_mut().as_reader(), &mut file)
+        .map_err(|error| error.to_string())?;
+    Ok(())
+}
+
 pub fn get_bytes(url: &str) -> Result<Vec<u8>, String> {
     request(agent(), url, None, &DEFAULT_HEADERS, None, 25)
 }

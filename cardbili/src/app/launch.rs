@@ -24,6 +24,15 @@ pub(super) struct LaunchOptions {
 }
 
 impl LaunchOptions {
+    pub(super) fn has_direct_target(&self) -> bool {
+        self.autoplay.is_some()
+            || self.live.is_some()
+            || self.detail.is_some()
+            || self.about
+            || self.test_login
+            || self.help
+    }
+
     pub(super) fn from_env() -> Self {
         Self {
             tab: std::env::var("BILI_TAB")

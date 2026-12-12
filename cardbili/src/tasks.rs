@@ -789,3 +789,17 @@ pub fn load_search_user_avatars(
         }
     });
 }
+
+#[cfg(not(feature = "desktop"))]
+pub fn check_update(tx: Sender<Msg>) {
+    thread::spawn(move || {
+        let _ = tx.send(Msg::UpdateAvailable(crate::update::check()));
+    });
+}
+
+#[cfg(not(feature = "desktop"))]
+pub fn install_update(latest: crate::update::Latest, tx: Sender<Msg>) {
+    thread::spawn(move || {
+        let _ = tx.send(Msg::UpdateInstalled(crate::update::install_latest(&latest)));
+    });
+}

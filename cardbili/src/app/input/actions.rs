@@ -29,6 +29,10 @@ impl App {
                 }
                 None
             }
+            Action::Changelog => {
+                self.open_notes();
+                None
+            }
             Action::Subtitle => {
                 if self.nav.page == Page::Player {
                     self.toggle_subtitle();

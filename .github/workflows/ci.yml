@@ -163,6 +163,10 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          sparse-checkout: .github/releases
+          persist-credentials: false
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           pattern: cardbili-*
@@ -174,11 +178,12 @@ jobs:
           GH_REPO: ${{ github.repository }}
           RELEASE_TAG: ${{ github.ref_name }}
         run: |
+          notes="$PWD/.github/releases/${RELEASE_TAG#v}.md"
           cd release
           sha256sum -c SHA256SUMS
           sha256sum cardbili-desktop-* >> SHA256SUMS
           gh release create "$RELEASE_TAG" \
-            --verify-tag --title "$RELEASE_TAG" --generate-notes \
+            --verify-tag --title "$RELEASE_TAG" --notes-file "$notes" --generate-notes \
             cardbili_*_arm64.deb cardbili-*-source.tar.gz \
             cardbili-desktop-* SHA256SUMS
 
@@ -191,3 +196,31 @@ jobs:
       tag: ${{ github.ref_name }}
     secrets:
       CARDPUTER_STORE_TOKEN: ${{ secrets.CARDPUTER_STORE_TOKEN }}
+
+  pages:
+    needs: store
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Build update manifest and release notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          gh release download "$RELEASE_TAG" --pattern SHA256SUMS --dir release
+          python3 scripts/build-pages.py --checksums release/SHA256SUMS --out site
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5
+        with:
+          path: site
+      - id: deploy
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5

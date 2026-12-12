@@ -22,6 +22,7 @@ mod settings;
 mod super_chat;
 mod tasks;
 mod title_i18n;
+mod update;
 mod voice;
 
 pub use msg::Msg;
@@ -29,6 +30,12 @@ pub use msg::Msg;
 slint::include_modules!();
 
 fn main() {
+    if std::env::args_os().nth(1).is_some_and(|arg| arg == "--version") {
+        println!("{}", update::VERSION);
+        return;
+    }
+    #[cfg(not(feature = "desktop"))]
+    update::launch_installed();
     let mut settings = settings::Settings::load();
     i18n::set(i18n::Language::from_env().unwrap_or(settings.language));
     let force_log = std::env::var_os("CARDBILI_DEBUG").is_some();
@@ -41,6 +48,10 @@ fn main() {
     }
     diagnostics::write(format_args!("[应用] 启动 pid={}", std::process::id()));
     diagnostics::write(format_args!("[设置] 已加载 {settings:?}"));
-    app::run(settings);
+    let restart = app::run(settings);
     diagnostics::write(format_args!("[应用] 已退出"));
+    if restart {
+        #[cfg(not(feature = "desktop"))]
+        update::restart();
+    }
 }

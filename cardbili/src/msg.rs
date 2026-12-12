@@ -73,4 +73,10 @@ pub enum Msg {
     CacheUsage(u64, Result<u64, String>),
     CacheCleared(u64, Result<(), String>),
     CdnSpeed(u64, usize, String),
+    /// 检查更新结束，Some 为发现的新版本
+    UpdateAvailable(Result<Option<crate::update::Latest>, String>),
+    /// 用户确认更新后，后台下载安装结束
+    UpdateInstalled(Result<crate::update::Installed, String>),
+    /// 版本说明弹窗按钮，true 为「立即重启」
+    NotesResult(bool),
 }

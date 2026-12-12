@@ -158,6 +158,9 @@ impl App {
             Msg::CacheUsage(request, result) => self.cache_usage(request, result),
             Msg::CacheCleared(request, result) => self.cache_cleared(request, result),
             Msg::CdnSpeed(request, index, result) => self.cdn_result(request, index, result),
+            Msg::UpdateAvailable(result) => self.update_available(result),
+            Msg::UpdateInstalled(result) => self.update_installed(result),
+            Msg::NotesResult(accepted) => self.notes_result(accepted),
         }
     }
 }
