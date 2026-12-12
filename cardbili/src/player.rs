@@ -12,6 +12,8 @@ use crate::net::{REFERER, UA};
 use crate::settings::Settings;
 use crate::Msg;
 use std::io::{Read, Write};
+#[cfg(target_os = "linux")]
+use std::os::fd::{AsRawFd, RawFd};
 use std::process::{Child, Stdio};
 use std::sync::{mpsc::Sender, Arc};
 use std::thread;
@@ -70,6 +72,26 @@ fn should_recover_video(
         return true;
     }
     elapsed >= Duration::from_secs(5) && position - last_frame_pos >= 3.0
+}
+
+/// 视频输出管道容量。一帧 163KB，而管道默认只有 64KB，读线程稍被抢占 ffmpeg 的写就会阻塞
+#[cfg(target_os = "linux")]
+const VIDEO_PIPE_BYTES: libc::c_int = 1 << 20;
+
+/// 音频输出管道容量，s16le 立体声 44.1kHz 下约 5.9 秒
+#[cfg(target_os = "linux")]
+const AUDIO_PIPE_BYTES: libc::c_int = 1 << 20;
+
+/// 放大管道容量，上限受 /proc/sys/fs/pipe-max-size 约束，失败时保留原值
+#[cfg(target_os = "linux")]
+fn enlarge_pipe(fd: RawFd, bytes: libc::c_int) {
+    // SAFETY: fd 是本进程持有的管道端点，F_SETPIPE_SZ 只调整该管道容量
+    if unsafe { libc::fcntl(fd, libc::F_SETPIPE_SZ, bytes) } < 0 {
+        diagnostics::write(format_args!(
+            "调整管道容量失败 fd={fd} errno={}",
+            std::io::Error::last_os_error()
+        ));
+    }
 }
 
 fn headers(cookies: &str) -> String {
@@ -300,7 +322,7 @@ impl Player {
         self.decoder_stats = Arc::default();
         self.frames.pause(self.paused);
         #[cfg(target_os = "linux")]
-        let audio_pipe = match audio::start(self.frames.clone()) {
+        let audio_pipe = match audio::start(self.frames.clone(), self.live) {
             Ok((child, pipe)) => {
                 self.audio = Some(child);
                 Some(pipe)
@@ -425,6 +447,10 @@ impl Player {
         ) {
             let pid = ch.id();
             if let Some(mut so) = ch.stdout.take() {
+                #[cfg(target_os = "linux")]
+                if !self.live {
+                    enlarge_pipe(so.as_raw_fd(), VIDEO_PIPE_BYTES);
+                }
                 let gen = self.gen;
                 let pending = self.frames.clone();
                 thread::spawn(move || {

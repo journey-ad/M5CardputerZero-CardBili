@@ -69,7 +69,7 @@ fn drained_stream_ends_after_required_tracks_finish() {
 fn stop_releases_publisher_waiting_on_full_queue() {
     use std::sync::{mpsc, Arc};
     let frames = Arc::new(Frames::new(false));
-    for index in 1..=CAPACITY {
+    for index in 1..=VOD_CAPACITY {
         assert!(frames.publish(index as u64, pixels()));
     }
     let worker_frames = frames.clone();
@@ -120,12 +120,12 @@ fn unread_presentation_frames_and_ui_replacements_are_counted_as_drops() {
 #[test]
 fn live_queue_counts_the_frame_released_for_a_stalled_audio_clock() {
     let frames = Frames::new(true);
-    for index in 1..=CAPACITY + 1 {
+    for index in 1..=LIVE_CAPACITY + 1 {
         assert!(frames.publish(index as u64, pixels()));
     }
     let stats = frames.snapshot();
-    assert_eq!(frames.state.lock().unwrap().pending.len(), CAPACITY);
-    assert_eq!(stats.received, (CAPACITY + 1) as u64);
+    assert_eq!(frames.state.lock().unwrap().pending.len(), LIVE_CAPACITY);
+    assert_eq!(stats.received, (LIVE_CAPACITY + 1) as u64);
     assert_eq!(stats.dropped, 1);
 }
 

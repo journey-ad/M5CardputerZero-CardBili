@@ -2,8 +2,10 @@ use std::collections::VecDeque;
 use std::sync::{Condvar, Mutex};
 use std::time::{Duration, Instant};
 
-// 30fps 下缓存 500ms 的解码帧
-const CAPACITY: usize = (super::FPS * 0.5) as usize;
+// 点播缓存 1.5s 的解码帧，输出端卡顿时留出追赶余量
+const VOD_CAPACITY: usize = (super::FPS * 1.5) as usize;
+// 直播保持 500ms，加大队列只会把直播流积压得更久
+const LIVE_CAPACITY: usize = (super::FPS * 0.5) as usize;
 
 #[derive(Clone, Copy, Default)]
 pub(crate) struct Snapshot {
@@ -53,12 +55,14 @@ pub(super) struct Frames {
     state: Mutex<State>,
     changed: Condvar,
     live: bool,
+    capacity: usize,
 }
 
 impl Frames {
     pub fn new(live: bool) -> Self {
         Self {
             live,
+            capacity: if live { LIVE_CAPACITY } else { VOD_CAPACITY },
             ..Self::default()
         }
     }
@@ -129,19 +133,19 @@ impl Frames {
 
     pub fn publish(&self, index: u64, pixels: super::VideoFrame) -> bool {
         let mut state = self.state.lock().unwrap();
-        while !state.stopped && state.pending.len() >= CAPACITY {
+        while !state.stopped && state.pending.len() >= self.capacity {
             if self.live && !state.paused {
                 let position = state.position(Instant::now());
                 let (next, _) = self
                     .changed
                     .wait_timeout_while(state, Duration::from_millis(250), |state| {
-                        !state.stopped && !state.paused && state.pending.len() >= CAPACITY
+                        !state.stopped && !state.paused && state.pending.len() >= self.capacity
                     })
                     .unwrap();
                 state = next;
                 // 音频时钟停滞时释放一帧，让解码器继续输出音频
                 if !state.paused
-                    && state.pending.len() >= CAPACITY
+                    && state.pending.len() >= self.capacity
                     && state.position(Instant::now()) <= position
                 {
                     state.pending.pop_front();
