@@ -39,25 +39,28 @@ pub(in crate::app) fn build_history_rows(items: &[model::Item], row_height: f32)
     }
 }
 
+/// 历史列表行的进度文本：已观看时长，有总时长时附带总长
 pub(in crate::app) fn progress_text(item: &model::Item) -> slint::SharedString {
-    if item.progress < 0 {
-        return crate::i18n::tr("已看完").into();
-    }
-    if item.progress == 0 {
-        return Default::default();
-    }
-    if item.duration_secs > 0.0 && item.progress as f64 >= item.duration_secs - 1.0 {
-        return crate::i18n::tr("已看完").into();
-    }
-    if item.duration_secs > 0.0 {
-        return format!(
+    match item.watch_progress() {
+        model::WatchProgress::None => Default::default(),
+        model::WatchProgress::Finished => crate::i18n::tr("已看完").into(),
+        model::WatchProgress::Seconds(sec) if item.duration_secs > 0.0 => format!(
             "{} / {}",
-            clock_text(item.progress),
+            clock_text(sec),
             clock_text(item.duration_secs as i64)
         )
-        .into();
+        .into(),
+        model::WatchProgress::Seconds(sec) => clock_text(sec).into(),
     }
-    clock_text(item.progress).into()
+}
+
+/// 历史卡片角标的已观看时长，已看完展示总长
+pub(in crate::app) fn watched_text(item: &model::Item) -> slint::SharedString {
+    match item.watch_progress() {
+        model::WatchProgress::None => Default::default(),
+        model::WatchProgress::Finished => clock_text(item.duration_secs as i64).into(),
+        model::WatchProgress::Seconds(sec) => clock_text(sec).into(),
+    }
 }
 
 fn clock_text(sec: i64) -> String {

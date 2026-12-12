@@ -122,3 +122,31 @@ fn server_counts_follow_the_language() {
         assert_eq!(fmt_num(12_345), "1.2万");
     });
 }
+
+#[test]
+fn history_resume_starts_from_watched_progress() {
+    let item = |progress, duration_secs| Item {
+        progress,
+        duration_secs,
+        ..Default::default()
+    };
+    assert_eq!(item(90, 300.0).resume_seconds(), 90.0);
+    assert_eq!(item(-1, 300.0).resume_seconds(), 0.0);
+    assert_eq!(item(0, 300.0).resume_seconds(), 0.0);
+    assert_eq!(item(299, 300.0).resume_seconds(), 0.0);
+    assert_eq!(item(120, 0.0).resume_seconds(), 120.0);
+}
+
+#[test]
+fn watch_progress_marks_unwatched_complete_and_partial() {
+    let item = |progress, duration_secs| Item {
+        progress,
+        duration_secs,
+        ..Default::default()
+    };
+    assert_eq!(item(0, 300.0).watch_progress(), WatchProgress::None);
+    assert_eq!(item(-1, 300.0).watch_progress(), WatchProgress::Finished);
+    assert_eq!(item(300, 300.0).watch_progress(), WatchProgress::Finished);
+    assert_eq!(item(90, 300.0).watch_progress(), WatchProgress::Seconds(90));
+    assert_eq!(item(90, 0.0).watch_progress(), WatchProgress::Seconds(90));
+}

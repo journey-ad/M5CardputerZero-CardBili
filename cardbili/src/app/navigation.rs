@@ -19,6 +19,7 @@ pub(in crate::app) enum NavCommand {
     Detail {
         bvid: String,
         title: String,
+        start: f64,
     },
     Play {
         bvid: String,
@@ -279,9 +280,10 @@ impl App {
                     false,
                 );
             }
-            NavCommand::Detail { bvid, title } => {
+            NavCommand::Detail { bvid, title, start } => {
                 self.nav.page = Page::Detail;
                 self.detail.bvid = bvid.clone();
+                self.detail.start = start;
                 self.detail.loading = true;
                 self.detail.display = None;
                 self.overlays.sections = sections::Sections::default();

@@ -354,7 +354,8 @@ impl App {
                 for (index, item) in items.iter().enumerate().take(end).skip(start) {
                     let mut row = video_row(item);
                     if history {
-                        // 历史卡片元信息展示观看时间
+                        // 历史卡片角标展示已观看时长，底部展示观看时间
+                        row.duration = watched_text(item);
                         row.watched = model::watch_time(item.view_at).into();
                     } else {
                         row.views = compact_card_count(&row.views);

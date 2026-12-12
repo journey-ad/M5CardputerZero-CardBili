@@ -31,16 +31,21 @@ export component GridView inherits Rectangle {
             source: ListModel.grid-covers[i]; image-fit: cover;
         }
         if (root.live ? video.views : video.duration) != "": Rectangle {
-            x: thumbnail.x + thumbnail.width - self.width - 4px;
-            y: thumbnail.y + thumbnail.height - self.height - 4px;
-            width: badge.x + badge.preferred-width + 4px; height: 14px;
+            x: thumbnail.x + thumbnail.width - self.width - 2px;
+            y: thumbnail.y + thumbnail.height - self.height - 2px;
+            width: badge.x + badge.preferred-width + 4px; height: 13px;
             background: #000000b8; border-radius: 2px;
             if root.live: Icon {
                 x: 4px; y: 1px;
                 source: Icons.hot; colorize: #ffffff;
             }
+            // 历史卡片角标：播放图标 + 已观看时长
+            if !root.live && video.watched != "": Icon {
+                x: 2px; y: 0px;
+                source: Icons.play; colorize: #ffffff;
+            }
             badge := Text {
-                x: root.live ? 18px : 4px; y: 0px; height: parent.height;
+                x: root.live ? 18px : (video.watched != "" ? 15px : 4px); y: 0px; height: parent.height;
                 text: root.live ? video.views : video.duration; color: #ffffff;
                 font-family: Theme.font-sm; font-size: Theme.size-sm;
                 vertical-alignment: center;

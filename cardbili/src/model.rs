@@ -14,6 +14,39 @@ pub struct Item {
     pub duration_secs: f64,
 }
 
+/// 历史条目的观看进度
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WatchProgress {
+    /// 没有观看记录
+    None,
+    /// 已看完
+    Finished,
+    /// 已观看秒数
+    Seconds(i64),
+}
+
+impl Item {
+    pub fn watch_progress(&self) -> WatchProgress {
+        if self.progress == 0 {
+            return WatchProgress::None;
+        }
+        if self.progress < 0
+            || (self.duration_secs > 0.0 && self.progress as f64 >= self.duration_secs - 1.0)
+        {
+            return WatchProgress::Finished;
+        }
+        WatchProgress::Seconds(self.progress)
+    }
+
+    /// 历史续播起点；没有记录或已看完时从头开始
+    pub fn resume_seconds(&self) -> f64 {
+        match self.watch_progress() {
+            WatchProgress::Seconds(sec) => sec as f64,
+            _ => 0.0,
+        }
+    }
+}
+
 /// 首页与我的页共用的五个视频数据源
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum FeedSource {

@@ -129,7 +129,7 @@ impl App {
                     self.request_nav(NavCommand::Play {
                         bvid: self.detail.bvid.clone(),
                         cid: None,
-                        start: 0.0,
+                        start: self.detail.start,
                     });
                 }
             }

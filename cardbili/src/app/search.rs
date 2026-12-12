@@ -952,6 +952,7 @@ impl App {
                 self.request_nav(NavCommand::Detail {
                     bvid,
                     title: String::new(),
+                    start: 0.0,
                 });
             }
             model::DirectTarget::Author(mid) => {
@@ -1666,6 +1667,7 @@ impl App {
                         self.request_nav(NavCommand::Detail {
                             bvid: it.bvid,
                             title: it.title,
+                            start: 0.0,
                         });
                     }
                 }

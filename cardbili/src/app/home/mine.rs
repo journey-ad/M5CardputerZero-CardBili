@@ -59,10 +59,11 @@ impl App {
                     if !it.bvid.is_empty() {
                         self.status.text = crate::i18n::tr("正在加载视频…").into();
                         self.status.detail.clear();
+                        let start = it.resume_seconds();
                         self.request_nav(NavCommand::Play {
                             bvid: it.bvid,
                             cid: None,
-                            start: 0.0,
+                            start,
                         });
                     } else {
                         self.status.text = crate::i18n::tr("该条目无视频").into();
@@ -77,9 +78,11 @@ impl App {
                     .cloned()
                 {
                     if !it.bvid.is_empty() {
+                        let start = it.resume_seconds();
                         self.request_nav(NavCommand::Detail {
                             bvid: it.bvid,
                             title: it.title,
+                            start,
                         });
                     }
                 }

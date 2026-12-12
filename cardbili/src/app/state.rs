@@ -112,6 +112,7 @@ pub(super) struct HomeState {
 #[derive(Default)]
 pub(super) struct DetailState {
     pub(super) bvid: String,
+    pub(super) start: f64,
     pub(super) request: u64,
     pub(super) loading: bool,
     pub(super) display: Option<DetailDisplay>,
@@ -258,6 +259,7 @@ impl App {
             app.request_nav(NavCommand::Detail {
                 bvid,
                 title: String::new(),
+                start: 0.0,
             });
         } else if launch.about {
             app.nav.page = Page::About;

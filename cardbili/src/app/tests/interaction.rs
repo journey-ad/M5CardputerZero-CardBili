@@ -23,7 +23,7 @@ fn home_physical_keys_request_search_login_play_and_detail() {
     h.key("7");
     assert!(matches!(
         &h.app.nav.pending,
-        Some(NavCommand::Detail { bvid, title }) if bvid == "BV1" && title == "视频 BV1"
+        Some(NavCommand::Detail { bvid, title, .. }) if bvid == "BV1" && title == "视频 BV1"
     ));
 }
 
@@ -1680,4 +1680,54 @@ fn about_text_updates_reactively_when_language_changes() {
         let about = ui.global::<crate::Meta>().get_about_text();
         assert!(about.contains(expected), "{lang:?}: {about}");
     }
+}
+
+#[test]
+fn history_grid_cards_show_watched_progress() {
+    use slint::Model as _;
+
+    let mut h = Harness::new();
+    h.app.nav.tab = HomeTab::Mine;
+    h.app.nav.mine_feed = Some(FeedSource::History);
+    h.app.nav.view = VideoLayout::TwoColumns;
+    let mut watched = item("BV1");
+    watched.progress = 90;
+    watched.duration_secs = 300.0;
+    watched.duration = "5:00".into();
+    watched.view_at = 1_700_000_000;
+    let slot = &mut h.app.home.feeds[FeedSource::History];
+    slot.items = vec![watched];
+    slot.covers = vec![None];
+    h.app.home.dirty = true;
+    h.sync();
+
+    let rows = h.app.ui.global::<crate::ListModel>().get_grid_rows();
+    assert_eq!(rows.row_count(), 1);
+    let row = rows.row_data(0).unwrap();
+    // 角标展示已观看时长
+    assert_eq!(row.duration.as_str(), "01:30");
+    // 底部只展示观看时间，不再单独展示已观看进度
+    assert_eq!(row.progress.as_str(), "");
+    assert!(!row.watched.is_empty());
+}
+
+#[test]
+fn history_enter_starts_from_watched_progress() {
+    let mut h = Harness::new();
+    h.app.nav.tab = HomeTab::Mine;
+    h.app.nav.mine_feed = Some(FeedSource::History);
+    h.app.nav.view = VideoLayout::TwoColumns;
+    let mut watched = item("BV1");
+    watched.progress = 90;
+    watched.duration_secs = 300.0;
+    h.app.home.feeds[FeedSource::History].items = vec![watched];
+    h.app.home.feeds[FeedSource::History].covers = vec![None];
+    h.app.nav.sel = 0;
+    h.key("ENTER");
+    assert!(matches!(
+        &h.app.nav.pending,
+        Some(NavCommand::Play { start, .. }) if (*start - 90.0).abs() < 0.01
+    ));
+    h.app.navigate();
+    assert!((h.app.playback.start_at - 90.0).abs() < 0.01);
 }

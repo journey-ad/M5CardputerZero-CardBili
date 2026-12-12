@@ -202,6 +202,7 @@ impl App {
                     self.request_nav(NavCommand::Detail {
                         bvid: item.bvid.clone(),
                         title: item.title.clone(),
+                        start: 0.0,
                     });
                 }
             }
