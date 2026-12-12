@@ -18,7 +18,7 @@ impl App {
             } else if self.nav.tab == HomeTab::Mine && self.nav.mine_feed.is_none() {
                 self.mine_menu_count()
             } else if let Some(source) = list_source(self.nav.tab, self.nav.mine_feed) {
-                self.home.feeds[source].items.len() as i32
+                self.home.feeds[source].list.items.len() as i32
             } else {
                 0
             };
@@ -30,15 +30,16 @@ impl App {
             // 视频列表接近底部时自动加载下一页
             if let Some(source) = self.nav.tab.feed_source() {
                 let slot = &mut self.home.feeds[source];
-                if slot.loaded
+                if slot.list.loaded
                     && !slot.loading_more
-                    && slot.has_more
-                    && !slot.items.is_empty()
-                    && self.nav.sel as usize + video_columns(self.nav.view) * 2 >= slot.items.len()
+                    && slot.list.has_more
+                    && !slot.list.items.is_empty()
+                    && self.nav.sel as usize + video_columns(self.nav.view) * 2
+                        >= slot.list.items.len()
                 {
                     slot.loading_more = true;
                     let request = slot.request;
-                    let next_page = (slot.page + 1) as u32;
+                    let next_page = slot.list.page + 1;
                     let cookies = self.account.cookies.clone();
                     let tx = self.tx.clone();
                     match source {
@@ -64,10 +65,11 @@ impl App {
 
             if self.nav.tab == HomeTab::Mine && self.nav.mine_feed == Some(FeedSource::History) {
                 let slot = &mut self.home.feeds[FeedSource::History];
-                if slot.has_more
-                    && slot.loaded
+                if slot.list.has_more
+                    && slot.list.loaded
                     && !slot.loading_more
-                    && self.nav.sel as usize + video_columns(self.nav.view) * 2 >= slot.items.len()
+                    && self.nav.sel as usize + video_columns(self.nav.view) * 2
+                        >= slot.list.items.len()
                 {
                     slot.loading_more = true;
                     tasks::load_history(
@@ -87,18 +89,20 @@ impl App {
                 self.home.dirty = false;
                 self.home.synced_view = None;
                 let history = &self.home.feeds[FeedSource::History];
-                self.ui.global::<crate::ListModel>().set_history_count(if history.loaded {
-                    crate::i18n::trf(
-                        "{}{} 条",
-                        &[
-                            &history.items.len(),
-                            &if history.has_more { "+" } else { "" },
-                        ],
-                    )
-                    .into()
-                } else {
-                    "".into()
-                });
+                self.ui
+                    .global::<crate::ListModel>()
+                    .set_history_count(if history.list.loaded {
+                        crate::i18n::trf(
+                            "{}{} 条",
+                            &[
+                                &history.list.items.len(),
+                                &if history.list.has_more { "+" } else { "" },
+                            ],
+                        )
+                        .into()
+                    } else {
+                        "".into()
+                    });
             }
         }
 
@@ -140,15 +144,20 @@ impl App {
             self.home.scroll_context = Some(context);
         }
         let (items, covers) = match cover_source {
-            CoverSource::Collection => (&self.collection.items, &self.collection.covers),
+            CoverSource::Collection => (&self.collection.list.items, &self.collection.list.covers),
             CoverSource::Search => match self.search.tab {
-                model::SearchTab::Video => (&self.search.videos.items, &self.search.videos.covers),
-                model::SearchTab::Live => (&self.search.live.items, &self.search.live.covers),
+                model::SearchTab::Video => (
+                    &self.search.videos.list.items,
+                    &self.search.videos.list.covers,
+                ),
+                model::SearchTab::Live => {
+                    (&self.search.live.list.items, &self.search.live.list.covers)
+                }
                 model::SearchTab::User => return,
             },
             CoverSource::Feed(source) => (
-                &self.home.feeds[source].items,
-                &self.home.feeds[source].covers,
+                &self.home.feeds[source].list.items,
+                &self.home.feeds[source].list.covers,
             ),
         };
         // 稍后再看条目带添加日期，单列一行展示，行高相应加高
@@ -202,7 +211,7 @@ impl App {
             let tops: Vec<f64> = if !dirty && self.home.row_tops.len() == items.len() {
                 self.home.row_tops.iter().map(|v| *v as f64).collect()
             } else if history {
-                build_history_rows(items, row_height as f32)
+                build_history_rows(items, row_height as f32, crate::model::local_offset_secs())
                     .tops
                     .iter()
                     .map(|v| *v as f64)
@@ -268,18 +277,24 @@ impl App {
             (start, end, rows * columns)
         };
 
+        // 网格按可见窗口加载封面；窗口外封面由 retain_window 释放
+        let (cover_start, cover_end) = if layout == VideoLayout::List {
+            (0, 0)
+        } else {
+            (start, end)
+        };
         let mut load_more_search = None;
         if collection {
             if !self.collection.loading
                 && self.collection.error.is_empty()
-                && self.collection.has_more
+                && self.collection.list.has_more
                 && selected + visible_count >= items.len()
             {
                 self.collection.loading = true;
-                self.collection.pending_page = self.collection.page + 1;
+                self.collection.pending_page = self.collection.list.page + 1;
                 tasks::load_collection(
                     self.collection.source.clone(),
-                    self.collection.page + 1,
+                    self.collection.list.page + 1,
                     self.account.cookies.clone(),
                     self.collection.request,
                     self.tx.clone(),
@@ -329,7 +344,11 @@ impl App {
             }
             if layout == VideoLayout::List {
                 if history {
-                    let prepared = build_history_rows(items, row_height as f32);
+                    let prepared = build_history_rows(
+                        items,
+                        row_height as f32,
+                        crate::model::local_offset_secs(),
+                    );
                     self.home.row_tops = prepared.tops.clone();
                     sync_list(&self.ui, prepared.rows, prepared.headers, prepared.tops);
                 } else if let Some(live) = live_layout {
@@ -410,6 +429,73 @@ impl App {
             let cookies = self.account.cookies.clone();
             let tx = self.tx.clone();
             self.maybe_load_more_search_videos(selected, visible_count, cookies, tx);
+        }
+        self.pull_visible_covers(cover_source, cover_start, cover_end, dirty);
+    }
+
+    /// 可见窗口或列表数据变化时补拉封面：可见区优先，随后上下交替按距离由近及远
+    fn pull_visible_covers(&mut self, source: CoverSource, start: usize, end: usize, dirty: bool) {
+        let (request, len) = match source {
+            CoverSource::Feed(feed) => {
+                let slot = &self.home.feeds[feed];
+                (slot.request, slot.list.items.len())
+            }
+            CoverSource::Collection => (self.collection.request, self.collection.list.items.len()),
+            CoverSource::Search if self.search.tab == model::SearchTab::Video => {
+                (self.search.request, self.search.videos.list.items.len())
+            }
+            CoverSource::Search => return,
+        };
+        let window = (source, request, start, end, len);
+        if !dirty && self.home.cover_window == Some(window) {
+            return;
+        }
+        self.home.cover_window = Some(window);
+        let list = match source {
+            CoverSource::Feed(feed) => &mut self.home.feeds[feed].list,
+            CoverSource::Collection => &mut self.collection.list,
+            CoverSource::Search => &mut self.search.videos.list,
+        };
+        let mut missing: Vec<model::Item> = Vec::new();
+        collect_missing_covers(list, start, end, &mut missing);
+        tasks::spawn_covers(source, request, missing, self.tx.clone());
+    }
+}
+
+/// 收集当前窗口缺失的封面：可见区优先，随后上下交替按距离由近及远
+fn collect_missing_covers(
+    list: &mut crate::app::state::PagedList,
+    start: usize,
+    end: usize,
+    out: &mut Vec<model::Item>,
+) {
+    let (lo, hi) = list.retain_window(start, end);
+    let crate::app::state::PagedList { items, covers, .. } = list;
+    let len = items.len();
+    let start = start.min(len);
+    let end = end.min(len);
+    let lo = lo.min(len);
+    let hi = hi.min(len);
+    if end <= start {
+        return;
+    }
+    let push = |index: usize, out: &mut Vec<model::Item>| {
+        if covers.get(index).is_some_and(|cover| cover.is_none()) {
+            out.push(items[index].clone());
+        }
+    };
+    for index in start..end {
+        push(index, out);
+    }
+    // 以可见区为原点，上下交替按距离由近及远
+    let below_len = hi - end;
+    let above_len = start - lo;
+    for offset in 0..below_len.max(above_len) {
+        if offset < below_len {
+            push(end + offset, out);
+        }
+        if offset < above_len {
+            push(start - 1 - offset, out);
         }
     }
 }

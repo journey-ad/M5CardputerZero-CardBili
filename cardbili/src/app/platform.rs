@@ -354,8 +354,8 @@ impl Display {
                 self.fbmap[..FB_BYTES].copy_from_slice(out);
                 // 完整帧写入后提交给显示驱动
                 if let Err(error) = self.fb_file.sync_data() {
+                    // 单次提交失败不影响后续渲染，下一帧继续重试
                     eprintln!("提交显示帧失败: {error}");
-                    return false;
                 }
             }
             #[cfg(feature = "desktop")]

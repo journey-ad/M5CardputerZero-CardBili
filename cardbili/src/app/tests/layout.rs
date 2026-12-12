@@ -113,11 +113,11 @@ fn empty_list_has_no_active_card_or_scroll() {
 fn cards_without_statistics_and_dated_list_rows_use_correct_heights() {
     let mut h = Harness::new();
     h.videos(1);
-    h.app.home.feeds[FeedSource::Recommended].items[0].views = None;
+    h.app.home.feeds[FeedSource::Recommended].list.items[0].views = None;
     h.sync();
     assert_eq!(h.app.ui.global::<crate::ListModel>().get_cell_h(), 72.0);
     h.app.nav.view = VideoLayout::List;
-    h.app.home.feeds[FeedSource::Recommended].items[0].date = Some("2024-02-29".into());
+    h.app.home.feeds[FeedSource::Recommended].list.items[0].date = Some("2024-02-29".into());
     h.app.home.dirty = true;
     h.sync();
     assert_eq!(h.app.ui.global::<crate::ListModel>().get_row_height(), 42.0);
@@ -165,8 +165,8 @@ fn software_renderer_draws_pages_and_menu_slots_without_a_display() {
     h.app.nav.page = Page::Search;
     h.app.search.phase = search::SearchPhase::Results;
     h.app.search.tab = model::SearchTab::Video;
-    h.app.search.videos.items = vec![item("BV-search-render")];
-    h.app.search.videos.covers = vec![None];
+    h.app.search.videos.list.items = vec![item("BV-search-render")];
+    h.app.search.videos.list.covers = vec![None];
     h.app.search.dirty = true;
     h.sync();
     let pixels = h.render();
@@ -180,17 +180,20 @@ fn software_renderer_draws_pages_and_menu_slots_without_a_display() {
     ] {
         h.app.nav.view = layout;
         h.app.search.tab = model::SearchTab::Live;
-        h.app.search.live.items = vec![model::Item {
+        h.app.search.live.list.items = vec![model::Item {
             bvid: "1001".into(),
             title: "直播间测试".into(),
             meta: "主播".into(),
             views: Some("1234".into()),
             ..Default::default()
         }];
-        h.app.search.live.covers = vec![None];
+        h.app.search.live.list.covers = vec![None];
         h.app.search.dirty = true;
         h.sync();
-        assert_eq!(h.app.ui.global::<crate::ListModel>().get_cell_h(), expected_cell_h);
+        assert_eq!(
+            h.app.ui.global::<crate::ListModel>().get_cell_h(),
+            expected_cell_h
+        );
         let pixels = h.render();
         assert_eq!(pixels.len(), 320 * 170);
     }

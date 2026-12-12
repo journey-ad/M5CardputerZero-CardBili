@@ -81,7 +81,7 @@ fn list_refresh_resets_position_while_background_updates_keep_it() {
         h.app.nav.tab = HomeTab::from_index(tab);
         h.app.nav.mine_feed = (tab == 3).then_some(FeedSource::History);
         for loaded in [true, false] {
-            h.app.home.feeds[feed].loaded = loaded;
+            h.app.home.feeds[feed].list.loaded = loaded;
             h.app.nav.sel = 18;
             h.app.home.list_scroll = 150.0;
             h.app.home.grid_scroll = 200.0;
@@ -575,7 +575,7 @@ fn confirmation_cancel_button_dispatches_real_pointer_callback() {
 fn collection_buttons_follow_sidebar_slot_shift() {
     let mut h = Harness::new();
     h.app.nav.page = Page::Collection;
-    h.app.collection.items = vec![item("BV-collection")];
+    h.app.collection.list.items = vec![item("BV-collection")];
     for (position, play_key, detail_key) in [
         (MenuPosition::Top, "4", "5"),
         (MenuPosition::Left, "5", "6"),
@@ -694,7 +694,10 @@ fn back_navigation_restores_selected_video_by_id_after_list_reordering() {
     h.app.nav.pending = Some(NavCommand::About);
     h.app.navigate();
     assert_eq!(h.app.nav.page, Page::About);
-    h.app.home.feeds[FeedSource::Recommended].items.swap(1, 2);
+    h.app.home.feeds[FeedSource::Recommended]
+        .list
+        .items
+        .swap(1, 2);
     h.app.nav.sel = 0;
     h.app.home.list_scroll = 0.0;
     h.app.home.grid_scroll = 0.0;
@@ -999,7 +1002,7 @@ fn search_voice_and_results_tabs_sorting_stale_guard_and_back_stack() {
             total: None,
         }),
     ));
-    assert!(h.app.search.videos.items.is_empty());
+    assert!(h.app.search.videos.list.items.is_empty());
 
     h.app.handle_message(Msg::SearchVideos(
         cur_req,
@@ -1011,7 +1014,7 @@ fn search_voice_and_results_tabs_sorting_stale_guard_and_back_stack() {
         }),
     ));
     h.sync();
-    assert_eq!(h.app.search.videos.items.len(), 2);
+    assert_eq!(h.app.search.videos.list.items.len(), 2);
 
     // 切换排序后重置视频列表并切换 Tab 到 UP 主与直播
     h.key("4");
@@ -1065,9 +1068,9 @@ fn search_voice_and_results_tabs_sorting_stale_guard_and_back_stack() {
     assert_eq!(h.app.search.focus, search::InputFocus::Browse);
     assert!(h.app.search.query.is_empty());
     assert!(h.app.search.submitted.is_empty());
-    assert!(h.app.search.videos.items.is_empty());
+    assert!(h.app.search.videos.list.items.is_empty());
     assert!(h.app.search.users.items.is_empty());
-    assert!(h.app.search.live.items.is_empty());
+    assert!(h.app.search.live.list.items.is_empty());
 
     h.key("ESC");
     assert!(matches!(h.app.nav.pending, Some(NavCommand::Back)));
@@ -1148,8 +1151,8 @@ fn search_up_key_enters_typing_at_top_across_input_and_results() {
     h.app.search.focus = search::InputFocus::Browse;
     h.app.search.tab = model::SearchTab::Video;
     h.app.nav.view = VideoLayout::ThreeColumns;
-    h.app.search.videos.items = (0..5).map(|i| item(&format!("BV{i}"))).collect();
-    h.app.search.videos.covers = vec![None; 5];
+    h.app.search.videos.list.items = (0..5).map(|i| item(&format!("BV{i}"))).collect();
+    h.app.search.videos.list.covers = vec![None; 5];
     h.app.nav.sel = 3;
     h.key("UP");
     assert_eq!(h.app.search.phase, search::SearchPhase::Results);
@@ -1160,11 +1163,14 @@ fn search_up_key_enters_typing_at_top_across_input_and_results() {
     assert!(h.app.input.direction_hold.is_none());
 
     // 首行第 2 列与空视频结果按上键同样进入编辑态
-    for (items, sel) in [(vec![item("BV0"), item("BV1"), item("BV2")], 2), (vec![], 0)] {
+    for (items, sel) in [
+        (vec![item("BV0"), item("BV1"), item("BV2")], 2),
+        (vec![], 0),
+    ] {
         h.app.search.phase = search::SearchPhase::Results;
         h.app.search.focus = search::InputFocus::Browse;
         h.app.search.tab = model::SearchTab::Video;
-        h.app.search.videos.items = items;
+        h.app.search.videos.list.items = items;
         h.app.nav.sel = sel;
         h.key("UP");
         assert_eq!(h.app.search.phase, search::SearchPhase::Input);
@@ -1418,9 +1424,9 @@ fn search_up_repeat_does_not_enter_typing_and_unmodified_esc_restores_results() 
     h.app.search.tab = model::SearchTab::Video;
     h.app.search.query = "测试".into();
     h.app.search.submitted = "测试".into();
-    h.app.search.videos.loaded = true;
-    h.app.search.videos.items = vec![item("BV-r1"), item("BV-r2")];
-    h.app.search.videos.covers = vec![None, None];
+    h.app.search.videos.list.loaded = true;
+    h.app.search.videos.list.items = vec![item("BV-r1"), item("BV-r2")];
+    h.app.search.videos.list.covers = vec![None, None];
     h.app.nav.view = VideoLayout::List;
     h.app.nav.sel = 1;
     h.key("UP");
@@ -1443,7 +1449,7 @@ fn search_up_repeat_does_not_enter_typing_and_unmodified_esc_restores_results() 
     assert_eq!(h.app.search.phase, search::SearchPhase::Results);
     assert_eq!(h.app.search.focus, search::InputFocus::Browse);
     assert_eq!(h.app.nav.sel, 0);
-    assert_eq!(h.app.search.videos.items.len(), 2);
+    assert_eq!(h.app.search.videos.list.items.len(), 2);
 
     // 若编辑时改动了关键词，按 ESC 退回输入浏览态而不回到原结果页
     h.key("s");
@@ -1696,8 +1702,8 @@ fn history_grid_cards_show_watched_progress() {
     watched.duration = "5:00".into();
     watched.view_at = 1_700_000_000;
     let slot = &mut h.app.home.feeds[FeedSource::History];
-    slot.items = vec![watched];
-    slot.covers = vec![None];
+    slot.list.items = vec![watched];
+    slot.list.covers = vec![None];
     h.app.home.dirty = true;
     h.sync();
 
@@ -1720,8 +1726,8 @@ fn history_enter_starts_from_watched_progress() {
     let mut watched = item("BV1");
     watched.progress = 90;
     watched.duration_secs = 300.0;
-    h.app.home.feeds[FeedSource::History].items = vec![watched];
-    h.app.home.feeds[FeedSource::History].covers = vec![None];
+    h.app.home.feeds[FeedSource::History].list.items = vec![watched];
+    h.app.home.feeds[FeedSource::History].list.covers = vec![None];
     h.app.nav.sel = 0;
     h.key("ENTER");
     assert!(matches!(

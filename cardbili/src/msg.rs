@@ -50,7 +50,12 @@ pub enum Msg {
     Volume(Result<player::volume::Level, String>),
 
     // 图片媒体
-    Cover(model::CoverSource, u64, String, cache::Pixels),
+    Cover(
+        model::CoverSource,
+        u64,
+        String,
+        slint::SharedPixelBuffer<slint::Rgb8Pixel>,
+    ),
     FavoriteCover(u64, i64, cache::Pixels),
     FollowingAvatar(u64, String, cache::Pixels),
 

@@ -1,6 +1,7 @@
 use slint::Rgb8Pixel;
 
-pub(in crate::app) fn raw_to_image(w: u32, h: u32, raw: &[u8]) -> slint::Image {
+/// 把 RGB 字节打包成像素缓冲，可在工作线程构造后交给 UI 线程
+pub(crate) fn rgb_buffer(w: u32, h: u32, raw: &[u8]) -> slint::SharedPixelBuffer<Rgb8Pixel> {
     let mut pb = slint::SharedPixelBuffer::<Rgb8Pixel>::new(w, h);
     for (pixel, channels) in pb.make_mut_slice().iter_mut().zip(raw.chunks_exact(3)) {
         *pixel = Rgb8Pixel {
@@ -9,7 +10,11 @@ pub(in crate::app) fn raw_to_image(w: u32, h: u32, raw: &[u8]) -> slint::Image {
             b: channels[2],
         };
     }
-    slint::Image::from_rgb8(pb)
+    pb
+}
+
+pub(in crate::app) fn raw_to_image(w: u32, h: u32, raw: &[u8]) -> slint::Image {
+    slint::Image::from_rgb8(rgb_buffer(w, h, raw))
 }
 
 pub(in crate::app) fn make_placeholder() -> slint::Image {

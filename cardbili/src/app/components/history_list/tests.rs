@@ -28,11 +28,11 @@ fn history_headers_group_by_utc_plus_eight_day() {
             ..Default::default()
         })
         .collect();
-    let rows = build_history_rows(&items, 30.0);
+    let rows = build_history_rows(&items, 30.0, 8 * 3600);
     assert_eq!(rows.rows.len(), 4);
     assert_eq!(rows.tops, [30.0, 60.0, 120.0, 150.0]);
     assert_eq!(rows.headers.len(), 2);
     assert_eq!((rows.headers[0].top, rows.headers[1].top), (0.0, 90.0));
-    let empty = build_history_rows(&[], 30.0);
+    let empty = build_history_rows(&[], 30.0, 8 * 3600);
     assert!(empty.rows.is_empty() && empty.headers.is_empty() && empty.tops.is_empty());
 }

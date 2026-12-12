@@ -24,12 +24,13 @@ impl App {
                     self.list_more(source, page.items);
                 }
                 if !offset.is_empty()
-                    || self.home.feeds[source].page <= 1 && !self.home.feeds[source].loading_more
+                    || self.home.feeds[source].list.page <= 1
+                        && !self.home.feeds[source].loading_more
                 {
                     self.home.dynamic_offset = page.offset;
-                    self.home.feeds[source].has_more = page.has_more;
+                    self.home.feeds[source].list.has_more = page.has_more;
                 }
-                if self.home.feeds[source].items.is_empty() && page.has_more {
+                if self.home.feeds[source].list.items.is_empty() && page.has_more {
                     self.home.feeds[source].loading_more = true;
                     tasks::load_dynamic(
                         self.home.feeds[source].request,
@@ -41,7 +42,7 @@ impl App {
                 }
             }
             Err(error) => {
-                self.home.feeds[source].has_more = false;
+                self.home.feeds[source].list.has_more = false;
                 self.list_error(source, error);
             }
         }
@@ -63,7 +64,8 @@ impl App {
         match result {
             Ok(page) => {
                 let update_cursor = !first
-                    || self.home.feeds[source].page <= 1 && !self.home.feeds[source].loading_more;
+                    || self.home.feeds[source].list.page <= 1
+                        && !self.home.feeds[source].loading_more;
                 if first {
                     self.list_loaded(source, page.items);
                 } else {
@@ -71,12 +73,12 @@ impl App {
                 }
                 if update_cursor {
                     self.home.history_cursor = page.cursor;
-                    self.home.feeds[source].has_more = page.has_more;
+                    self.home.feeds[source].list.has_more = page.has_more;
                 }
             }
             Err(error) => {
                 self.home.feeds[source].loading_more = false;
-                self.home.feeds[source].has_more = false;
+                self.home.feeds[source].list.has_more = false;
                 self.list_error(source, error);
             }
         }
@@ -85,38 +87,13 @@ impl App {
     pub(in crate::app) fn list_loaded(&mut self, source: FeedSource, items: Vec<model::Item>) {
         self.home.dirty = true;
         let slot = &mut self.home.feeds[source];
-        let reset_position = !slot.loaded;
-        let selection = refresh_first_page(
-            &mut slot.items,
-            &mut slot.covers,
-            &mut slot.first_page_size,
-            items,
-            self.nav.sel,
-        );
-        slot.loaded = true;
-        if slot.page <= 1 {
-            slot.has_more = true;
+        let reset_position = !slot.list.loaded;
+        let selection = slot.list.first_page(items, self.nav.sel);
+        slot.list.loaded = true;
+        if slot.list.page <= 1 {
+            slot.list.has_more = true;
         }
-        slot.covers_started = true;
-        let len = slot.items.len();
-        let request = slot.request;
-        let (_, cancel) = slot.cover_cancel.next();
-        let missing = slot
-            .items
-            .iter()
-            .zip(&slot.covers)
-            .filter(|(_, cover)| cover.is_none())
-            .map(|(item, _)| item.clone())
-            .collect::<Vec<_>>();
-        if !missing.is_empty() {
-            tasks::spawn_covers(
-                CoverSource::Feed(source),
-                request,
-                missing,
-                cancel,
-                self.tx.clone(),
-            );
-        }
+        let len = slot.list.items.len();
         let active = list_source(self.nav.tab, self.nav.mine_feed) == Some(source);
         if active {
             self.home.loading = false;
@@ -152,38 +129,23 @@ impl App {
         let slot = &mut self.home.feeds[source];
         slot.loading_more = false;
         if items.is_empty() {
-            slot.has_more = false;
+            slot.list.has_more = false;
             return;
         }
-        let mut known: HashSet<String> = slot.items.iter().map(|item| item.bvid.clone()).collect();
-        let added: Vec<model::Item> = items
-            .into_iter()
-            .filter(|item| known.insert(item.bvid.clone()))
-            .collect();
+        let added = slot.list.append_page(items);
         if added.is_empty() {
-            slot.has_more = false;
+            slot.list.has_more = false;
             return;
         }
-        slot.page += 1;
-        slot.items.extend(added.clone());
-        slot.covers.extend(vec![None; added.len()]);
-        let total = slot.items.len();
-        let page = slot.page;
-        let request = slot.request;
-        let cancel = slot.cover_cancel.token();
+        slot.list.page += 1;
+        let total = slot.list.items.len();
+        let page = slot.list.page;
         if self.launch.dump_paging {
             eprintln!(
                 "MORE source={source:?} page={page} add={} total={total}",
                 added.len()
             );
         }
-        tasks::spawn_covers(
-            CoverSource::Feed(source),
-            request,
-            added,
-            cancel,
-            self.tx.clone(),
-        );
         if list_source(self.nav.tab, self.nav.mine_feed) == Some(source)
             && self.nav.page == Page::Home
         {
@@ -224,48 +186,39 @@ impl App {
         target: CoverSource,
         request: u64,
         bvid: String,
-        (w, h, raw): crate::cache::Pixels,
+        pixels: slint::SharedPixelBuffer<slint::Rgb8Pixel>,
     ) {
-        let (items, covers, dirty) = match target {
+        let image = slint::Image::from_rgb8(pixels);
+        let (list, dirty): (&mut crate::app::state::PagedList, &mut bool) = match target {
             CoverSource::Feed(source) => {
                 if request != self.home.feeds[source].request {
                     return;
                 }
-                let slot = &mut self.home.feeds[source];
-                (&slot.items, &mut slot.covers, &mut self.home.dirty)
+                (&mut self.home.feeds[source].list, &mut self.home.dirty)
             }
             CoverSource::Collection => {
                 if request != self.collection.request {
                     return;
                 }
-                (
-                    &self.collection.items,
-                    &mut self.collection.covers,
-                    &mut self.collection.dirty,
-                )
+                (&mut self.collection.list, &mut self.collection.dirty)
             }
             CoverSource::Search => {
                 if request != self.search.request {
                     return;
                 }
-                let Some((items, covers)) = self.search.active_video_items_and_covers_mut() else {
-                    return;
+                let list = match self.search.tab {
+                    model::SearchTab::Video => &mut self.search.videos.list,
+                    model::SearchTab::Live => &mut self.search.live.list,
+                    model::SearchTab::User => return,
                 };
-                let Some(index) = items.iter().position(|item| item.bvid == bvid) else {
-                    return;
-                };
-                if let Some(cover) = covers.get_mut(index) {
-                    *cover = Some(image::raw_to_image(w, h, &raw));
-                    self.search.dirty = true;
-                }
-                return;
+                (list, &mut self.search.dirty)
             }
         };
-        let Some(index) = items.iter().position(|item| item.bvid == bvid) else {
+        let Some(index) = list.items.iter().position(|item| item.bvid == bvid) else {
             return;
         };
-        if let Some(cover) = covers.get_mut(index) {
-            *cover = Some(image::raw_to_image(w, h, &raw));
+        if let Some(cover) = list.covers.get_mut(index) {
+            *cover = Some(image);
             *dirty = true;
         }
     }

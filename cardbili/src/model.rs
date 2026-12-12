@@ -444,24 +444,50 @@ pub fn localize_count(text: &str) -> String {
 
 const MONTHS_EN: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
+/// 当前系统时区相对 UTC 的偏移（秒），进程内首次调用时确定
+pub fn local_offset_secs() -> i64 {
+    static OFFSET: std::sync::OnceLock<i64> = std::sync::OnceLock::new();
+    *OFFSET.get_or_init(system_utc_offset_secs)
+}
+
+/// 由 libc 按 TZ 环境变量与 /etc/localtime 换算本地时区偏移
+#[cfg(unix)]
+fn system_utc_offset_secs() -> i64 {
+    // SAFETY: localtime_r 只写入调用方提供的 tm，不保留任何指针
+    unsafe {
+        let now = libc::time(std::ptr::null_mut());
+        let mut local: libc::tm = std::mem::zeroed();
+        if now == -1 || libc::localtime_r(&now, &mut local).is_null() {
+            return 8 * 3600;
+        }
+        local.tm_gmtoff as i64
+    }
+}
+
+/// 非 unix 桌面平台按东八区展示
+#[cfg(not(unix))]
+fn system_utc_offset_secs() -> i64 {
+    8 * 3600
+}
+
 pub fn watch_time(ts: i64) -> String {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs() as i64)
         .unwrap_or(0);
-    watch_time_at(ts, now)
+    watch_time_at(ts, now, local_offset_secs())
 }
 
-fn watch_time_at(ts: i64, now: i64) -> String {
+fn watch_time_at(ts: i64, now: i64, offset: i64) -> String {
     if ts <= 0 {
         return String::new();
     }
-    let local = ts + 8 * 3600;
+    let local = ts + offset;
     let day = local.div_euclid(86400);
     let sod = local.rem_euclid(86400);
     let hh = sod / 3600;
     let mm = (sod % 3600) / 60;
-    let today = (now + 8 * 3600).div_euclid(86400);
+    let today = (now + offset).div_euclid(86400);
     match today - day {
         0 => crate::i18n::trf("今天 {}", &[&format!("{:02}:{:02}", hh, mm)]),
         1 => crate::i18n::trf("昨天 {}", &[&format!("{:02}:{:02}", hh, mm)]),
@@ -477,28 +503,32 @@ fn watch_time_at(ts: i64, now: i64) -> String {
     }
 }
 pub fn date_of(ts: i64) -> String {
+    date_of_at(ts, local_offset_secs())
+}
+
+fn date_of_at(ts: i64, offset: i64) -> String {
     if ts <= 0 {
         return String::new();
     }
-    let day = (ts + 8 * 3600).div_euclid(86400);
+    let day = (ts + offset).div_euclid(86400);
     let (year, month, date) = civil_from_days(day);
     format!("{}-{:02}-{:02}", year, month, date)
 }
-pub fn history_day_label(ts: i64) -> String {
+pub fn history_day_label_with_offset(ts: i64, offset: i64) -> String {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs() as i64)
         .unwrap_or(0);
-    history_day_label_at(ts, now)
+    history_day_label_at(ts, now, offset)
 }
 
-fn history_day_label_at(ts: i64, now: i64) -> String {
+fn history_day_label_at(ts: i64, now: i64, offset: i64) -> String {
     if ts <= 0 {
         return String::new();
     }
-    let local = ts + 8 * 3600;
+    let local = ts + offset;
     let day = local.div_euclid(86400);
-    let today = (now + 8 * 3600).div_euclid(86400);
+    let today = (now + offset).div_euclid(86400);
     match today - day {
         0 => crate::i18n::tr("今天").into(),
         1 => crate::i18n::tr("昨天").into(),

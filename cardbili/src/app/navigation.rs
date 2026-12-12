@@ -192,7 +192,7 @@ impl App {
                 self.nav.sel = 0;
                 self.home.list_scroll = 0.0;
                 self.home.grid_scroll = 0.0;
-                self.home.loading = !self.home.feeds[source].loaded;
+                self.home.loading = !self.home.feeds[source].list.loaded;
                 self.home.dirty = true;
                 if self.home.loading {
                     self.status.text = crate::i18n::tr("加载中…").into();
@@ -313,7 +313,6 @@ impl App {
                     request,
                     pending_page: 1,
                     loading: true,
-                    has_more: true,
                     dirty: true,
                     cover_cancel,
                     ..Default::default()
@@ -348,7 +347,7 @@ impl App {
         self.home.list_scroll = 0.0;
         self.home.grid_scroll = 0.0;
         self.home.dirty = true;
-        self.home.loading = !self.home.feeds[FeedSource::Recommended].loaded;
+        self.home.loading = !self.home.feeds[FeedSource::Recommended].list.loaded;
         if self.home.loading {
             self.load_home_list(FeedSource::Recommended, false);
         }

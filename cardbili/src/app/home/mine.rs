@@ -52,6 +52,7 @@ impl App {
         match k {
             Key::Enter => {
                 if let Some(it) = self.home.feeds[source]
+                    .list
                     .items
                     .get(self.nav.sel as usize)
                     .cloned()
@@ -73,6 +74,7 @@ impl App {
             }
             Key::Space => {
                 if let Some(it) = self.home.feeds[source]
+                    .list
                     .items
                     .get(self.nav.sel as usize)
                     .cloned()
@@ -88,7 +90,7 @@ impl App {
                 }
             }
             Key::Char('r') => {
-                self.home.feeds[source].loaded = false;
+                self.home.feeds[source].list.loaded = false;
                 self.home.loading = true;
                 self.status.text = crate::i18n::tr("刷新中…").into();
                 self.status.detail.clear();

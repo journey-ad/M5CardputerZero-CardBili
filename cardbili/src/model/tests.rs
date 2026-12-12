@@ -67,10 +67,10 @@ fn calendar_handles_epoch_leap_days_and_century_rules() {
 
 #[test]
 fn dates_use_utc_plus_eight_at_midnight() {
-    assert_eq!(date_of(1709135999), "2024-02-28");
-    assert_eq!(date_of(1709136000), "2024-02-29");
-    assert_eq!(date_of(0), "");
-    assert_eq!(date_of(-1), "");
+    assert_eq!(date_of_at(1709135999, 8 * 3600), "2024-02-28");
+    assert_eq!(date_of_at(1709136000, 8 * 3600), "2024-02-29");
+    assert_eq!(date_of_at(0, 8 * 3600), "");
+    assert_eq!(date_of_at(-1, 8 * 3600), "");
 }
 
 #[test]
@@ -85,16 +85,28 @@ fn history_labels_follow_local_calendar_days() {
             (0, "", ""),
             (-1, "", ""),
         ] {
-            assert_eq!(watch_time_at(timestamp, midnight), time);
-            assert_eq!(history_day_label_at(timestamp, midnight), label);
+            assert_eq!(watch_time_at(timestamp, midnight, 8 * 3600), time);
+            assert_eq!(history_day_label_at(timestamp, midnight, 8 * 3600), label);
         }
         let new_year_noon = 1704081600; // 2024-01-01 12:00:00 UTC+8
-        assert_eq!(watch_time_at(1704038340, new_year_noon), "昨天 23:59");
-        assert_eq!(watch_time_at(1703951940, new_year_noon), "2023-12-30 23:59");
+        assert_eq!(
+            watch_time_at(1704038340, new_year_noon, 8 * 3600),
+            "昨天 23:59"
+        );
+        assert_eq!(
+            watch_time_at(1703951940, new_year_noon, 8 * 3600),
+            "2023-12-30 23:59"
+        );
         crate::i18n::set(crate::i18n::Language::Ko);
-        assert_eq!(history_day_label_at(midnight - 86401, midnight), "2024년 2월 27일");
+        assert_eq!(
+            history_day_label_at(midnight - 86401, midnight, 8 * 3600),
+            "2024년 2월 27일"
+        );
         crate::i18n::set(crate::i18n::Language::Ja);
-        assert_eq!(history_day_label_at(midnight - 86401, midnight), "2024年2月27日");
+        assert_eq!(
+            history_day_label_at(midnight - 86401, midnight, 8 * 3600),
+            "2024年2月27日"
+        );
     });
 }
 

@@ -29,47 +29,86 @@ pub(super) struct NavigationState {
     pub(super) about_scroll: f64,
 }
 
-/// 单个视频数据源的完整列表、封面与分页状态
+/// 分页视频列表共用的条目、封面、页码与首屏大小状态
+#[derive(Default)]
+pub(super) struct PagedList {
+    pub items: Vec<model::Item>,
+    pub covers: Vec<Option<slint::Image>>,
+    pub page: u32,
+    pub first_page_size: usize,
+    pub loaded: bool,
+    pub has_more: bool,
+}
+
+impl PagedList {
+    /// 首屏刷新：保留后续页与已解码封面，重算首屏大小
+    pub(super) fn first_page(&mut self, fresh: Vec<model::Item>, selection: i32) -> i32 {
+        super::refresh_first_page(
+            &mut self.items,
+            &mut self.covers,
+            &mut self.first_page_size,
+            fresh,
+            selection,
+        )
+    }
+
+    /// 追加一页并按 bvid 去重，返回真正新增的条目
+    pub(super) fn append_page(&mut self, added: Vec<model::Item>) -> Vec<model::Item> {
+        let mut known: std::collections::HashSet<String> =
+            self.items.iter().map(|item| item.bvid.clone()).collect();
+        let fresh = added
+            .into_iter()
+            .filter(|item| known.insert(item.bvid.clone()))
+            .collect::<Vec<_>>();
+        self.items.extend(fresh.iter().cloned());
+        self.covers.resize_with(self.items.len(), || None);
+        fresh
+    }
+
+    /// 释放窗口外封面位图，返回保留区间 [lo, hi)
+    pub(super) fn retain_window(&mut self, start: usize, end: usize) -> (usize, usize) {
+        if end <= start {
+            return (start, end);
+        }
+        let margin = end - start;
+        let lo = start.saturating_sub(margin);
+        let hi = (end + margin).min(self.covers.len());
+        for (index, cover) in self.covers.iter_mut().enumerate() {
+            if index < lo || index >= hi {
+                *cover = None;
+            }
+        }
+        (lo, hi)
+    }
+}
+
 pub(super) struct FeedSlot {
-    pub(super) items: Vec<model::Item>,
-    pub(super) covers: Vec<Option<slint::Image>>,
-    pub(super) covers_started: bool,
-    pub(super) loaded: bool,
-    pub(super) page: usize,
-    pub(super) first_page_size: usize,
-    pub(super) has_more: bool,
+    pub(super) list: PagedList,
     pub(super) loading_more: bool,
     pub(super) request: u64,
-    pub(super) cover_cancel: tasks::CancelSource,
 }
 
 impl Default for FeedSlot {
     fn default() -> Self {
         Self {
-            items: Vec::new(),
-            covers: Vec::new(),
-            covers_started: false,
-            loaded: false,
-            page: 1,
-            first_page_size: 0,
-            has_more: true,
+            list: PagedList {
+                page: 1,
+                has_more: true,
+                ..Default::default()
+            },
             loading_more: false,
             request: 0,
-            cover_cancel: tasks::CancelSource::default(),
         }
     }
 }
 
 impl FeedSlot {
     pub(super) fn reset_content(&mut self) {
-        self.cover_cancel.cancel();
-        self.items.clear();
-        self.covers.clear();
-        self.covers_started = false;
-        self.loaded = false;
-        self.page = 1;
-        self.first_page_size = 0;
-        self.has_more = true;
+        self.list = PagedList {
+            page: 1,
+            has_more: true,
+            ..Default::default()
+        };
         self.loading_more = false;
     }
 }
@@ -101,6 +140,8 @@ pub(super) struct HomeState {
     pub(super) loading: bool,
     pub(super) dirty: bool,
     pub(super) synced_view: Option<(CoverSource, VideoLayout, Page, usize, MenuPosition)>,
+    // 上次补拉封面时的来源、请求编号、可见区间与条目数
+    pub(super) cover_window: Option<(CoverSource, u64, usize, usize, usize)>,
     pub(super) row_tops: Vec<f32>,
     pub(super) list_scroll: f64,
     pub(super) grid_scroll: f64,
@@ -328,6 +369,7 @@ impl App {
                 loading: true,
                 dirty: true,
                 synced_view: None,
+                cover_window: None,
                 row_tops: Vec::new(),
                 list_scroll: 0.0,
                 grid_scroll: 0.0,

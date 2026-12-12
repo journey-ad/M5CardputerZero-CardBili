@@ -46,8 +46,8 @@ impl Harness {
         let (volume, volume_rx) = mpsc::sync_channel(8);
         let mut app = App::with_state(ui, tx, Settings::default(), None, volume);
         for source in FeedSource::ALL {
-            app.home.feeds[source].loaded = true;
-            app.home.feeds[source].has_more = false;
+            app.home.feeds[source].list.loaded = true;
+            app.home.feeds[source].list.has_more = false;
         }
         app.account.loaded = true;
         app.favorites.loaded = true;
@@ -102,9 +102,9 @@ impl Harness {
 
     fn videos(&mut self, count: usize) {
         let source = list_source(self.app.nav.tab, self.app.nav.mine_feed).unwrap();
-        self.app.home.feeds[source].items =
+        self.app.home.feeds[source].list.items =
             (0..count).map(|i| item(&format!("BV{i}"))).collect();
-        self.app.home.feeds[source].covers = vec![None; count];
+        self.app.home.feeds[source].list.covers = vec![None; count];
         self.app.home.dirty = true;
     }
 }

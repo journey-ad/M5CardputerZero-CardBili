@@ -289,7 +289,7 @@ impl App {
     ) {
         let source = FeedSource::Live;
         if request != self.home.feeds[source].request
-            || (page > 1 && page as usize != self.home.feeds[source].page + 1)
+            || (page > 1 && page != self.home.feeds[source].list.page + 1)
         {
             return;
         }
@@ -298,10 +298,11 @@ impl App {
                 let popular = data.popular;
                 if page == 1 {
                     let slot = &self.home.feeds[source];
-                    let update_more = slot.page <= 1 && !slot.loading_more;
+                    let update_more = slot.list.page <= 1 && !slot.loading_more;
                     let mut items = data.following;
                     self.home.live.following_count = items.len();
-                    let mut known: HashSet<_> = items.iter().map(|item| item.bvid.clone()).collect();
+                    let mut known: HashSet<_> =
+                        items.iter().map(|item| item.bvid.clone()).collect();
                     items.extend(
                         popular
                             .items
@@ -310,12 +311,12 @@ impl App {
                     );
                     self.list_loaded(source, items);
                     if update_more {
-                        self.home.feeds[source].has_more = popular.has_more;
+                        self.home.feeds[source].list.has_more = popular.has_more;
                     }
                 } else {
                     self.list_more(source, popular.items);
-                    self.home.feeds[source].page = page as usize;
-                    self.home.feeds[source].has_more = popular.has_more;
+                    self.home.feeds[source].list.page = page;
+                    self.home.feeds[source].list.has_more = popular.has_more;
                 }
             }
             Err(error) => self.list_error(source, error),

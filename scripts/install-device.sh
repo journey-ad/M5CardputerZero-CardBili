@@ -58,6 +58,15 @@ echo "== 安装 =="
 printf '%s\n' "$DEVICE_SUDO_PASS" | "${SSH[@]}" "sudo -S bash -c 'DEBIAN_FRONTEND=noninteractive apt-get install -y --reinstall $REMOTE'"
 
 echo "== 重启应用与启动器 =="
-# shellcheck disable=SC2016
-"${SSH[@]}" 'sudo -n pkill -f M5CardputerZero-CardBili 2>/dev/null || pkill -f M5CardputerZero-CardBili 2>/dev/null || true; export XDG_RUNTIME_DIR=/run/user/$(id -u); export DBUS_SESSION_BUS_ADDRESS=unix:path=$XDG_RUNTIME_DIR/bus; systemctl --user reset-failed APPLaunch.service 2>/dev/null || true; systemctl --user start APPLaunch.service 2>/dev/null || true'
+# 经 stdin 交给 sh 执行，与设备登录 shell 无关，pkill 也匹配不到本脚本自身
+"${SSH[@]}" sh -s <<'EOF'
+BIN=$(sed -n "s/^Exec=//p" /usr/share/APPLaunch/applications/cardbili.desktop)
+if [ -n "$BIN" ]; then
+    sudo -n pkill -f -- "$BIN" 2>/dev/null || pkill -f -- "$BIN" 2>/dev/null || true
+fi
+export XDG_RUNTIME_DIR=/run/user/$(id -u)
+export DBUS_SESSION_BUS_ADDRESS=unix:path=$XDG_RUNTIME_DIR/bus
+systemctl --user reset-failed APPLaunch.service 2>/dev/null || true
+systemctl --user start APPLaunch.service 2>/dev/null || true
+EOF
 echo "完成"

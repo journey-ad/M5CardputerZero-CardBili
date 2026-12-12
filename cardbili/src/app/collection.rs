@@ -3,6 +3,8 @@ use super::navigation::NavCommand;
 use super::*;
 use slint::ComponentHandle as _;
 
+use super::state::PagedList;
+
 #[derive(Default)]
 pub(super) struct CollectionState {
     pub(super) source: model::VideoSource,
@@ -10,12 +12,8 @@ pub(super) struct CollectionState {
     pub(super) dirty: bool,
     pub(super) profile: Option<model::AuthorProfile>,
     pub(super) avatar: Option<slint::Image>,
-    pub(super) items: Vec<model::Item>,
-    pub(super) covers: Vec<Option<slint::Image>>,
-    pub(super) page: u32,
+    pub(super) list: PagedList,
     pub(super) pending_page: u32,
-    pub(super) first_page_size: usize,
-    pub(super) has_more: bool,
     pub(super) loading: bool,
     pub(super) error: String,
     pub(super) selection: i32,
@@ -63,55 +61,13 @@ impl App {
                     folder.count = total;
                 }
                 if loaded_page == 1 {
-                    self.nav.sel = refresh_first_page(
-                        &mut self.collection.items,
-                        &mut self.collection.covers,
-                        &mut self.collection.first_page_size,
-                        videos.items,
-                        self.nav.sel,
-                    );
+                    self.nav.sel = self.collection.list.first_page(videos.items, self.nav.sel);
                 } else {
-                    let mut known: HashSet<String> = self
-                        .collection
-                        .items
-                        .iter()
-                        .map(|item| item.bvid.clone())
-                        .collect();
-                    self.collection.items.extend(
-                        videos
-                            .items
-                            .into_iter()
-                            .filter(|item| known.insert(item.bvid.clone())),
-                    );
-                    self.collection
-                        .covers
-                        .resize_with(self.collection.items.len(), || None);
+                    self.collection.list.append_page(videos.items);
                 }
-                let missing: Vec<_> = self
-                    .collection
-                    .items
-                    .iter()
-                    .zip(&self.collection.covers)
-                    .filter(|(_, cover)| cover.is_none())
-                    .map(|(item, _)| item.clone())
-                    .collect();
-                if !missing.is_empty() {
-                    let cancel = if loaded_page == 1 {
-                        self.collection.cover_cancel.next().1
-                    } else {
-                        self.collection.cover_cancel.token()
-                    };
-                    tasks::spawn_covers(
-                        CoverSource::Collection,
-                        self.collection.request,
-                        missing,
-                        cancel,
-                        self.tx.clone(),
-                    );
-                }
-                if loaded_page >= self.collection.page {
-                    self.collection.page = loaded_page;
-                    self.collection.has_more = videos.has_more;
+                if loaded_page >= self.collection.list.page {
+                    self.collection.list.page = loaded_page;
+                    self.collection.list.has_more = videos.has_more;
                 }
                 self.collection.error.clear();
             }
@@ -184,12 +140,12 @@ impl App {
     }
 
     pub(super) fn collection_key(&mut self, k: Key) {
-        if self.video_list_key(k, self.collection.items.len()) {
+        if self.video_list_key(k, self.collection.list.items.len()) {
             return;
         }
         match k {
             Key::Enter => {
-                if let Some(item) = self.collection.items.get(self.nav.sel as usize) {
+                if let Some(item) = self.collection.list.items.get(self.nav.sel as usize) {
                     self.request_nav(NavCommand::Play {
                         bvid: item.bvid.clone(),
                         cid: None,
@@ -198,7 +154,7 @@ impl App {
                 }
             }
             Key::Space => {
-                if let Some(item) = self.collection.items.get(self.nav.sel as usize) {
+                if let Some(item) = self.collection.list.items.get(self.nav.sel as usize) {
                     self.request_nav(NavCommand::Detail {
                         bvid: item.bvid.clone(),
                         title: item.title.clone(),
@@ -210,10 +166,10 @@ impl App {
                 self.collection.request += 1;
                 self.collection.loading = true;
                 self.collection.error.clear();
-                self.collection.pending_page = if self.collection.items.is_empty() {
+                self.collection.pending_page = if self.collection.list.items.is_empty() {
                     1
                 } else {
-                    self.collection.page + 1
+                    self.collection.list.page + 1
                 };
                 tasks::load_collection(
                     self.collection.source.clone(),

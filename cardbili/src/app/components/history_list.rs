@@ -7,7 +7,11 @@ pub(in crate::app) struct HistoryRows {
     pub tops: Vec<f32>,
 }
 
-pub(in crate::app) fn build_history_rows(items: &[model::Item], row_height: f32) -> HistoryRows {
+pub(in crate::app) fn build_history_rows(
+    items: &[model::Item],
+    row_height: f32,
+    offset: i64,
+) -> HistoryRows {
     let mut rows = Vec::with_capacity(items.len());
     let mut headers = Vec::new();
     let mut tops = Vec::with_capacity(items.len());
@@ -15,10 +19,10 @@ pub(in crate::app) fn build_history_rows(items: &[model::Item], row_height: f32)
     let mut last_day = None;
     for (index, item) in items.iter().enumerate() {
         if item.view_at > 0 {
-            let day = (item.view_at + 8 * 3600).div_euclid(86400);
+            let day = (item.view_at + offset).div_euclid(86400);
             if last_day != Some(day) {
                 headers.push(crate::HistoryHeader {
-                    title: model::history_day_label(item.view_at).into(),
+                    title: model::history_day_label_with_offset(item.view_at, offset).into(),
                     top: index as f32 * row_height + extra,
                 });
                 extra += row_height;

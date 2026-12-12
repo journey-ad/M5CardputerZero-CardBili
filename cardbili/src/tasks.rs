@@ -1,9 +1,10 @@
 pub mod playback;
 
+use std::collections::{HashSet, VecDeque};
 use std::sync::{
     atomic::{AtomicU64, Ordering},
     mpsc::Sender,
-    Arc, Condvar, Mutex,
+    Arc, Condvar, Mutex, OnceLock,
 };
 use std::thread;
 use std::time::Duration;
@@ -174,35 +175,102 @@ pub fn fetch_account(request: u64, cookies: Option<String>, tx: Sender<Msg>, for
     });
 }
 
+struct CoverJob {
+    source: CoverSource,
+    request: u64,
+    bvid: String,
+    pic: String,
+}
+
+/// 封面加载队列：等待中的任务只保留最近一次提交的窗口
+#[derive(Default)]
+struct CoverQueue {
+    jobs: VecDeque<CoverJob>,
+    // 正在加载的封面，避免同一封面并发请求
+    running: HashSet<(CoverSource, u64, String)>,
+}
+
+static COVER_QUEUE: OnceLock<(Mutex<CoverQueue>, Condvar)> = OnceLock::new();
+static COVER_WORKERS: OnceLock<()> = OnceLock::new();
+
+fn cover_queue() -> &'static (Mutex<CoverQueue>, Condvar) {
+    COVER_QUEUE.get_or_init(|| (Mutex::new(CoverQueue::default()), Condvar::new()))
+}
+
+fn ensure_cover_workers(tx: Sender<Msg>) {
+    if COVER_WORKERS.set(()).is_ok() {
+        for _ in 0..MAX_IMAGE_WORKERS {
+            let tx = tx.clone();
+            thread::spawn(move || cover_worker(tx));
+        }
+    }
+}
+
+fn cover_worker(tx: Sender<Msg>) {
+    // 封面任务由队列替换淘汰，图片许可等待期间不设取消条件
+    let idle = CancelSource::default().token();
+    loop {
+        let job = {
+            let (lock, cv) = cover_queue();
+            let mut queue = lock.lock().unwrap_or_else(|e| e.into_inner());
+            let job = loop {
+                if let Some(job) = queue.jobs.pop_front() {
+                    break job;
+                }
+                queue = cv.wait(queue).unwrap_or_else(|e| e.into_inner());
+            };
+            queue
+                .running
+                .insert((job.source, job.request, job.bvid.clone()));
+            job
+        };
+        let pixels = {
+            let _permit = acquire_image_slot(&idle);
+            crate::cache::cover(&job.pic)
+        };
+        let key = (job.source, job.request, job.bvid.clone());
+        {
+            let (lock, _) = cover_queue();
+            let mut queue = lock.lock().unwrap_or_else(|e| e.into_inner());
+            queue.running.remove(&key);
+        }
+        if let Some((w, h, raw)) = pixels {
+            let buffer = crate::app::image::rgb_buffer(w, h, &raw);
+            let message = Msg::Cover(job.source, job.request, job.bvid, buffer);
+            if tx.send(message).is_err() {
+                break;
+            }
+        }
+    }
+}
+
+/// 用当前窗口的封面替换等待队列，items 按加载优先级排列
 pub fn spawn_covers(
     target: CoverSource,
     request: u64,
     items: Vec<crate::model::Item>,
-    cancel: CancelToken,
     tx: Sender<Msg>,
 ) {
-    thread::spawn(move || {
-        let Some(_permit) = acquire_image_slot(&cancel) else {
-            return;
-        };
-        for it in &items {
-            if cancel.is_cancelled() {
-                break;
-            }
-            if it.pic.is_empty() {
+    {
+        let (lock, cv) = cover_queue();
+        let mut queue = lock.lock().unwrap_or_else(|e| e.into_inner());
+        let CoverQueue { jobs, running } = &mut *queue;
+        jobs.clear();
+        for item in items {
+            let key = (target, request, item.bvid);
+            if item.pic.is_empty() || running.contains(&key) {
                 continue;
             }
-            if let Some(pixels) = crate::cache::cover(&it.pic) {
-                if cancel.is_cancelled()
-                    || tx
-                        .send(Msg::Cover(target, request, it.bvid.clone(), pixels))
-                        .is_err()
-                {
-                    break;
-                }
-            }
+            jobs.push_back(CoverJob {
+                source: target,
+                request,
+                bvid: key.2,
+                pic: item.pic,
+            });
         }
-    });
+        cv.notify_all();
+    }
+    ensure_cover_workers(tx);
 }
 
 pub fn load_more(

@@ -40,16 +40,13 @@ pub(in crate::app) enum SearchVoicePhase {
     Finishing,
 }
 
+use super::state::PagedList;
+
 #[derive(Default)]
 pub(in crate::app) struct SearchVideoSlot {
-    pub items: Vec<model::Item>,
-    pub covers: Vec<Option<slint::Image>>,
-    pub page: u32,
+    pub list: PagedList,
     pub pending_page: u32,
-    pub first_page_size: usize,
-    pub has_more: bool,
     pub loading: bool,
-    pub loaded: bool,
     pub error: String,
     pub selection: i32,
     pub list_scroll: f64,
@@ -173,13 +170,6 @@ impl SearchState {
             model::SearchTab::Live => Some(&mut self.live),
             model::SearchTab::User => None,
         }
-    }
-
-    pub(super) fn active_video_items_and_covers_mut(
-        &mut self,
-    ) -> Option<(&mut Vec<model::Item>, &mut Vec<Option<slint::Image>>)> {
-        self.active_video_slot_mut()
-            .map(|slot| (&mut slot.items, &mut slot.covers))
     }
 
     pub(super) fn take_for_back_stack(&mut self) -> Self {
@@ -558,26 +548,11 @@ impl App {
 
     pub(super) fn restore_search_view(&mut self) {
         if self.search.is_video_list_active() {
-            let (sel, list_scroll, grid_scroll, missing, request, cancel) = {
+            let (sel, list_scroll, grid_scroll) = {
                 let Some(slot) = self.search.active_video_slot() else {
                     return;
                 };
-                let missing = slot
-                    .items
-                    .iter()
-                    .zip(&slot.covers)
-                    .filter(|(_, cover)| cover.is_none())
-                    .map(|(item, _)| item.clone())
-                    .collect::<Vec<_>>();
-                let (_, cancel) = self.search.cover_cancel.next();
-                (
-                    slot.selection,
-                    slot.list_scroll,
-                    slot.grid_scroll,
-                    missing,
-                    self.search.request,
-                    cancel,
-                )
+                (slot.selection, slot.list_scroll, slot.grid_scroll)
             };
             self.nav.sel = sel;
             self.home.list_scroll = list_scroll;
@@ -589,15 +564,6 @@ impl App {
                 Page::Search,
                 self.settings.menu_position,
             ));
-            if !missing.is_empty() {
-                tasks::spawn_covers(
-                    CoverSource::Search,
-                    request,
-                    missing,
-                    cancel,
-                    self.tx.clone(),
-                );
-            }
         } else if self.search.phase == SearchPhase::Results
             && self.search.tab == model::SearchTab::User
         {
@@ -1067,15 +1033,15 @@ impl App {
             let Some(slot) = self.search.active_video_slot() else {
                 return;
             };
-            let should = slot.loaded
+            let should = slot.list.loaded
                 && !slot.loading
                 && slot.error.is_empty()
-                && slot.has_more
-                && !slot.items.is_empty()
-                && selected + visible_count >= slot.items.len();
+                && slot.list.has_more
+                && !slot.list.items.is_empty()
+                && selected + visible_count >= slot.list.items.len();
             (
                 should,
-                slot.page + 1,
+                slot.list.page + 1,
                 self.search.tab,
                 self.search.video_order,
                 self.search.submitted.clone(),
@@ -1103,12 +1069,9 @@ impl App {
 
     fn apply_video_page(
         slot: &mut SearchVideoSlot,
-        request: u64,
-        cover_cancel: &tasks::CancelSource,
         loaded_page: u32,
         result: Result<model::VideoPage, String>,
         sel: i32,
-        tx: &mpsc::Sender<Msg>,
     ) -> i32 {
         if loaded_page == slot.pending_page {
             slot.loading = false;
@@ -1116,44 +1079,15 @@ impl App {
         let mut next_sel = sel;
         match result {
             Ok(videos) => {
-                slot.loaded = true;
+                slot.list.loaded = true;
                 if loaded_page == 1 {
-                    next_sel = refresh_first_page(
-                        &mut slot.items,
-                        &mut slot.covers,
-                        &mut slot.first_page_size,
-                        videos.items,
-                        sel,
-                    );
+                    next_sel = slot.list.first_page(videos.items, sel);
                 } else {
-                    let mut known: HashSet<String> =
-                        slot.items.iter().map(|item| item.bvid.clone()).collect();
-                    slot.items.extend(
-                        videos
-                            .items
-                            .into_iter()
-                            .filter(|item| known.insert(item.bvid.clone())),
-                    );
-                    slot.covers.resize_with(slot.items.len(), || None);
+                    slot.list.append_page(videos.items);
                 }
-                let missing: Vec<_> = slot
-                    .items
-                    .iter()
-                    .zip(&slot.covers)
-                    .filter(|(_, cover)| cover.is_none())
-                    .map(|(item, _)| item.clone())
-                    .collect();
-                if !missing.is_empty() {
-                    let cancel = if loaded_page == 1 {
-                        cover_cancel.next().1
-                    } else {
-                        cover_cancel.token()
-                    };
-                    tasks::spawn_covers(CoverSource::Search, request, missing, cancel, tx.clone());
-                }
-                if loaded_page >= slot.page {
-                    slot.page = loaded_page;
-                    slot.has_more = videos.has_more;
+                if loaded_page >= slot.list.page {
+                    slot.list.page = loaded_page;
+                    slot.list.has_more = videos.has_more;
                 }
                 slot.error.clear();
             }
@@ -1179,12 +1113,9 @@ impl App {
         }
         let sel = Self::apply_video_page(
             &mut self.search.videos,
-            request,
-            &self.search.cover_cancel,
             loaded_page,
             result,
             self.nav.sel,
-            &self.tx,
         );
         self.nav.sel = sel;
         self.search.dirty = true;
@@ -1206,12 +1137,9 @@ impl App {
         }
         let sel = Self::apply_video_page(
             &mut self.search.live,
-            request,
-            &self.search.cover_cancel,
             loaded_page,
             result,
             self.nav.sel,
-            &self.tx,
         );
         self.nav.sel = sel;
         self.search.dirty = true;
@@ -1366,13 +1294,13 @@ impl App {
                 self.nav.sel = self.search.videos.selection;
                 self.home.list_scroll = self.search.videos.list_scroll;
                 self.home.grid_scroll = self.search.videos.grid_scroll;
-                !self.search.videos.loaded
+                !self.search.videos.list.loaded
             }
             model::SearchTab::Live => {
                 self.nav.sel = self.search.live.selection;
                 self.home.list_scroll = self.search.live.list_scroll;
                 self.home.grid_scroll = self.search.live.grid_scroll;
-                !self.search.live.loaded
+                !self.search.live.list.loaded
             }
             model::SearchTab::User => !self.search.users.loaded,
         };
@@ -1405,9 +1333,9 @@ impl App {
                         self.search.suggest_deadline = None;
                         self.search.suggest_request += 1;
                         let need_load = match self.search.tab {
-                            model::SearchTab::Video => !self.search.videos.loaded,
+                            model::SearchTab::Video => !self.search.videos.list.loaded,
                             model::SearchTab::User => !self.search.users.loaded,
-                            model::SearchTab::Live => !self.search.live.loaded,
+                            model::SearchTab::Live => !self.search.live.list.loaded,
                         };
                         if need_load {
                             self.load_active_search_tab(1, false);
@@ -1620,7 +1548,7 @@ impl App {
         let len = self
             .search
             .active_video_slot()
-            .map_or(0, |slot| slot.items.len());
+            .map_or(0, |slot| slot.list.items.len());
         if key == Key::Dir(Dir::Up)
             && (len == 0 || (self.nav.sel as usize) < video_columns(self.nav.view))
         {
@@ -1634,11 +1562,10 @@ impl App {
         }
         match key {
             Key::Enter => {
-                let item = self
-                    .search
-                    .active_video_slot()
-                    .and_then(|slot| slot.items.get(self.nav.sel as usize))
-                    .cloned();
+                let item = self.search.active_video_slot().and_then(|slot| {
+                    let items: &Vec<model::Item> = &slot.list.items;
+                    items.get(self.nav.sel as usize).cloned()
+                });
                 if let Some(it) = item {
                     if it.bvid.is_empty() {
                         return;
@@ -1657,11 +1584,10 @@ impl App {
                 }
             }
             Key::Space if self.search.tab == model::SearchTab::Video => {
-                let item = self
-                    .search
-                    .active_video_slot()
-                    .and_then(|slot| slot.items.get(self.nav.sel as usize))
-                    .cloned();
+                let item = self.search.active_video_slot().and_then(|slot| {
+                    let items: &Vec<model::Item> = &slot.list.items;
+                    items.get(self.nav.sel as usize).cloned()
+                });
                 if let Some(it) = item {
                     if !it.bvid.is_empty() {
                         self.request_nav(NavCommand::Detail {

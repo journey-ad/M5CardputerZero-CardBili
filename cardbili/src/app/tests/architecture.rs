@@ -163,8 +163,8 @@ fn feed_slots_reject_stale_list_error_and_cover_messages() {
     let source = FeedSource::Popular;
     h.app.nav.tab = HomeTab::Popular;
     h.app.home.feeds[source].request = 5;
-    h.app.home.feeds[source].items = vec![item("BV-keep")];
-    h.app.home.feeds[source].covers = vec![None];
+    h.app.home.feeds[source].list.items = vec![item("BV-keep")];
+    h.app.home.feeds[source].list.covers = vec![None];
     h.app.status.text = "正常".into();
 
     h.app
@@ -177,12 +177,12 @@ fn feed_slots_reject_stale_list_error_and_cover_messages() {
         CoverSource::Feed(source),
         4,
         "BV-keep".into(),
-        (1, 1, vec![0, 0, 0]),
+        crate::app::image::rgb_buffer(1, 1, &[1, 2, 3]),
     ));
 
-    assert_eq!(h.app.home.feeds[source].items.len(), 1);
-    assert_eq!(h.app.home.feeds[source].items[0].bvid, "BV-keep");
-    assert!(h.app.home.feeds[source].covers[0].is_none());
+    assert_eq!(h.app.home.feeds[source].list.items.len(), 1);
+    assert_eq!(h.app.home.feeds[source].list.items[0].bvid, "BV-keep");
+    assert!(h.app.home.feeds[source].list.covers[0].is_none());
     assert_eq!(h.app.status.text, "正常");
 
     // 当前请求编号的结果正常生效
@@ -190,9 +190,9 @@ fn feed_slots_reject_stale_list_error_and_cover_messages() {
         CoverSource::Feed(source),
         5,
         "BV-keep".into(),
-        (1, 1, vec![255, 0, 0]),
+        crate::app::image::rgb_buffer(1, 1, &[1, 2, 3]),
     ));
-    assert!(h.app.home.feeds[source].covers[0].is_some());
+    assert!(h.app.home.feeds[source].list.covers[0].is_some());
 }
 
 #[test]
@@ -238,9 +238,10 @@ fn history_pagination_updates_status_count() {
     h.app.nav.page = Page::Home;
     h.app.nav.tab = HomeTab::Mine;
     h.app.nav.mine_feed = Some(FeedSource::History);
-    h.app.home.feeds[FeedSource::History].items = vec![item("BV1")];
-    h.app.home.feeds[FeedSource::History].covers = vec![None];
-    h.app.list_more(FeedSource::History, vec![item("BV2"), item("BV3")]);
+    h.app.home.feeds[FeedSource::History].list.items = vec![item("BV1")];
+    h.app.home.feeds[FeedSource::History].list.covers = vec![None];
+    h.app
+        .list_more(FeedSource::History, vec![item("BV2"), item("BV3")]);
     assert_eq!(h.app.status.text, "3 条");
 }
 

@@ -6,7 +6,7 @@ use slint::ComponentHandle as _;
 impl App {
     pub(in crate::app) fn home_key(&mut self, k: Key) {
         if let Some(source) = list_source(self.nav.tab, self.nav.mine_feed) {
-            if self.video_list_key(k, self.home.feeds[source].items.len()) {
+            if self.video_list_key(k, self.home.feeds[source].list.items.len()) {
                 return;
             }
         }
@@ -27,32 +27,17 @@ impl App {
             self.status.cache_checked = None;
             self.nav.mine_feed = None;
             if let Some(source) = self.nav.tab.feed_source() {
-                if self.home.feeds[source].loaded {
+                if self.home.feeds[source].list.loaded {
                     self.home.loading = false;
                     self.status.text =
-                        crate::i18n::trf("{} 条", &[&self.home.feeds[source].items.len()]);
+                        crate::i18n::trf("{} 条", &[&self.home.feeds[source].list.items.len()]);
                     self.status.detail.clear();
                 } else {
                     self.home.loading = true;
                     self.status.text = crate::i18n::tr("加载中…").into();
                     self.status.detail.clear();
                 }
-                let was_loaded = self.home.feeds[source].loaded;
-                let had_covers = self.home.feeds[source].covers_started;
                 self.load_home_list(source, false);
-                if was_loaded && !had_covers {
-                    let slot = &mut self.home.feeds[source];
-                    slot.covers_started = true;
-                    slot.covers = vec![None; slot.items.len()];
-                    let (_, cancel) = slot.cover_cancel.next();
-                    tasks::spawn_covers(
-                        CoverSource::Feed(source),
-                        slot.request,
-                        slot.items.clone(),
-                        cancel,
-                        self.tx.clone(),
-                    );
-                }
             } else {
                 self.home.loading = false;
                 self.status.text.clear();
@@ -75,6 +60,7 @@ impl App {
             match k {
                 Key::Enter => {
                     let item = self.home.feeds[source]
+                        .list
                         .items
                         .get(self.nav.sel as usize)
                         .cloned();
@@ -102,6 +88,7 @@ impl App {
                 }
                 Key::Space if source != FeedSource::Live => {
                     if let Some(it) = self.home.feeds[source]
+                        .list
                         .items
                         .get(self.nav.sel as usize)
                         .cloned()
@@ -117,7 +104,7 @@ impl App {
                     }
                 }
                 Key::Char('r') => {
-                    self.home.feeds[source].loaded = false;
+                    self.home.feeds[source].list.loaded = false;
                     self.home.loading = true;
                     self.status.text = crate::i18n::tr("刷新中…").into();
                     self.status.detail.clear();
@@ -131,7 +118,6 @@ impl App {
     pub(in crate::app) fn load_home_list(&mut self, source: FeedSource, force: bool) {
         let slot = &mut self.home.feeds[source];
         slot.request += 1;
-        slot.cover_cancel.cancel();
         slot.loading_more = false;
         let request = slot.request;
         let cookies = self.account.cookies.clone();

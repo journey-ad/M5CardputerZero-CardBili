@@ -47,7 +47,7 @@ impl App {
         crate::diagnostics::write(format_args!("[登录] 登录成功，已保存账号会话"));
         self.account.mid = crate::net::session::user_id(&ck);
         self.account.cookies = Some(ck);
-        self.home.feeds[FeedSource::Live].loaded = false;
+        self.home.feeds[FeedSource::Live].list.loaded = false;
         self.home.feeds[FeedSource::Live].request += 1;
         self.account.dirty = true;
         login.set_qr_status(crate::i18n::tr("登录成功").into());

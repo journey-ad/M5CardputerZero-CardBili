@@ -109,7 +109,7 @@ impl App {
         {
             self.playback.history_reporter.last =
                 Some((info.bvid.clone(), progress, Instant::now()));
-            self.home.feeds[FeedSource::History].loaded = false;
+            self.home.feeds[FeedSource::History].list.loaded = false;
         }
     }
 }

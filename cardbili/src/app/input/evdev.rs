@@ -82,78 +82,84 @@ pub(in crate::app) fn code_text(code: u16, shift: bool) -> Option<char> {
 #[cfg(not(feature = "desktop"))]
 pub(in crate::app) fn spawn_keys(path: String, tx: mpsc::Sender<InputEvent>) {
     thread::spawn(move || {
-        let Ok(mut f) = File::open(&path) else {
-            return;
-        };
         let mut buf = [0u8; 24];
         let mut esc_down: Option<std::time::Instant> = None;
         let mut shift = [false; 2];
         loop {
-            if f.read_exact(&mut buf).is_err() {
-                break;
-            }
-            let ty = u16::from_le_bytes([buf[16], buf[17]]);
-            let code = u16::from_le_bytes([buf[18], buf[19]]);
-            let value = i32::from_le_bytes([buf[20], buf[21], buf[22], buf[23]]);
-            if ty != 1 {
+            let Ok(mut f) = File::open(&path) else {
+                // 设备暂不可用，稍后重试
+                thread::sleep(std::time::Duration::from_millis(500));
                 continue;
-            }
-            if code == 42 || code == 54 {
-                shift[usize::from(code == 54)] = value != 0;
-                continue;
-            }
-            // ESC 单独处理：短按返回，长按退出
-            if code == 1 {
+            };
+            loop {
+                if f.read_exact(&mut buf).is_err() {
+                    // 读取中断，重新打开设备后继续
+                    break;
+                }
+                let ty = u16::from_le_bytes([buf[16], buf[17]]);
+                let code = u16::from_le_bytes([buf[18], buf[19]]);
+                let value = i32::from_le_bytes([buf[20], buf[21], buf[22], buf[23]]);
+                if ty != 1 {
+                    continue;
+                }
+                if code == 42 || code == 54 {
+                    shift[usize::from(code == 54)] = value != 0;
+                    continue;
+                }
+                // ESC 单独处理：短按返回，长按退出
+                if code == 1 {
+                    if value == 1 {
+                        esc_down = Some(std::time::Instant::now());
+                        if tx.send(InputEvent::EscDown).is_err() {
+                            return;
+                        }
+                    } else if value == 0 {
+                        let held = esc_down
+                            .take()
+                            .map(|t| t.elapsed().as_millis())
+                            .unwrap_or(0);
+                        if tx.send(InputEvent::EscUp).is_err() {
+                            return;
+                        }
+                        let event = if held >= 2000 {
+                            InputEvent::EscHold
+                        } else {
+                            InputEvent::Press(Key::Esc)
+                        };
+                        if tx.send(event).is_err() {
+                            return;
+                        }
+                    }
+                    continue;
+                }
                 if value == 1 {
-                    esc_down = Some(std::time::Instant::now());
-                    if tx.send(InputEvent::EscDown).is_err() {
-                        break;
+                    let shift_down = shift.iter().any(|down| *down);
+                    let key = code_key(code).map(|key| {
+                        if key == Key::Tab && shift_down {
+                            Key::Backtab
+                        } else {
+                            key
+                        }
+                    });
+                    if let Some(ch) = code_text(code, shift_down) {
+                        if tx.send(InputEvent::TextPress { key, ch }).is_err() {
+                            return;
+                        }
+                    } else if let Some(key) = key {
+                        if tx.send(InputEvent::Press(key)).is_err() {
+                            return;
+                        }
                     }
                 } else if value == 0 {
-                    let held = esc_down
-                        .take()
-                        .map(|t| t.elapsed().as_millis())
-                        .unwrap_or(0);
-                    if tx.send(InputEvent::EscUp).is_err() {
-                        break;
-                    }
-                    let event = if held >= 2000 {
-                        InputEvent::EscHold
-                    } else {
-                        InputEvent::Press(Key::Esc)
-                    };
-                    if tx.send(event).is_err() {
-                        break;
-                    }
-                }
-                continue;
-            }
-            if value == 1 {
-                let shift_down = shift.iter().any(|down| *down);
-                let key = code_key(code).map(|key| {
-                    if key == Key::Tab && shift_down {
-                        Key::Backtab
-                    } else {
-                        key
-                    }
-                });
-                if let Some(ch) = code_text(code, shift_down) {
-                    if tx.send(InputEvent::TextPress { key, ch }).is_err() {
-                        break;
-                    }
-                } else if let Some(key) = key {
-                    if tx.send(InputEvent::Press(key)).is_err() {
-                        break;
-                    }
-                }
-            } else if value == 0 {
-                // 松开事件用于结束长按操作
-                if let Some(key) = code_key(code).filter(|key| key.tracks_release()) {
-                    if tx.send(InputEvent::Release(key)).is_err() {
-                        break;
+                    // 松开事件用于结束长按操作
+                    if let Some(key) = code_key(code).filter(|key| key.tracks_release()) {
+                        if tx.send(InputEvent::Release(key)).is_err() {
+                            return;
+                        }
                     }
                 }
             }
+            thread::sleep(std::time::Duration::from_millis(200));
         }
     });
 }

@@ -48,7 +48,12 @@ impl App {
                 tab: self.nav.tab,
                 mine_feed: self.nav.mine_feed,
                 selected_bvid: list_source(self.nav.tab, self.nav.mine_feed)
-                    .and_then(|source| self.home.feeds[source].items.get(self.nav.sel as usize))
+                    .and_then(|source| {
+                        self.home.feeds[source]
+                            .list
+                            .items
+                            .get(self.nav.sel as usize)
+                    })
                     .map(|item| item.bvid.clone()),
                 selection: self.nav.sel,
                 list_scroll: self.home.list_scroll,
@@ -187,6 +192,7 @@ impl App {
                 self.nav.sel = source
                     .and_then(|src| {
                         self.home.feeds[src]
+                            .list
                             .items
                             .iter()
                             .position(|item| Some(&item.bvid) == selected_bvid.as_ref())
@@ -208,7 +214,7 @@ impl App {
                 self.status.text.clear();
                 self.status.detail.clear();
                 if let Some(src) = source {
-                    if !self.home.feeds[src].loaded {
+                    if !self.home.feeds[src].list.loaded {
                         self.home.loading = true;
                         self.status.text = crate::i18n::tr("加载中…").into();
                         self.load_home_list(src, false);
@@ -319,26 +325,8 @@ impl App {
                 previous.loading = false;
                 previous.dirty = true;
                 self.collection = previous;
-                let missing_covers = self
-                    .collection
-                    .items
-                    .iter()
-                    .zip(&self.collection.covers)
-                    .filter(|(_, cover)| cover.is_none())
-                    .map(|(item, _)| item.clone())
-                    .collect::<Vec<_>>();
-                if !missing_covers.is_empty() {
-                    let (_, cancel) = self.collection.cover_cancel.next();
-                    tasks::spawn_covers(
-                        CoverSource::Collection,
-                        self.collection.request,
-                        missing_covers,
-                        cancel,
-                        self.tx.clone(),
-                    );
-                }
                 if !matches!(self.collection.source, model::VideoSource::Related(_)) {
-                    self.collection.loading = self.collection.items.is_empty();
+                    self.collection.loading = self.collection.list.items.is_empty();
                     self.collection.pending_page = 1;
                     tasks::load_collection(
                         self.collection.source.clone(),
