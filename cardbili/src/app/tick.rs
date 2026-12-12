@@ -9,14 +9,6 @@ impl App {
         self.tick_search();
         self.report_history(false, false);
 
-        if self.nav.page == Page::Home && self.nav.tab.is_video() {
-            if let Some(since) = self.input.esc_press {
-                if since.elapsed() >= Duration::from_millis(2000) {
-                    self.quit = true;
-                }
-            }
-        }
-
         if let Some(until) = self.status.bar_until {
             if Instant::now() >= until {
                 let g_status = self.ui.global::<crate::Status>();

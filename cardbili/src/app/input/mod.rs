@@ -113,6 +113,8 @@ pub enum InputEvent {
     Release(Key),
     EscDown,
     EscUp,
+    // 按键脚本与测试使用
+    #[allow(dead_code)]
     EscHold,
     #[cfg(any(feature = "desktop", test))]
     Pointer,

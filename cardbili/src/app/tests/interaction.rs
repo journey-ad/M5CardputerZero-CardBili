@@ -874,6 +874,34 @@ fn long_escape_returns_home_from_inner_pages_and_quits_only_from_video_tabs() {
 }
 
 #[test]
+fn esc_hold_fires_while_key_is_still_held() {
+    // 首页视频页签按住满 2 秒立即退出，无需等松开
+    let mut h = Harness::new();
+    h.app.nav.page = Page::Home;
+    h.app.nav.tab = HomeTab::Recommended;
+    h.key("ESC_DOWN");
+    assert!(h.app.input.esc_press.is_some());
+    h.app.tick_input();
+    assert!(!h.app.quit);
+    h.app.input.esc_press = Some(Instant::now() - Duration::from_millis(2100));
+    h.app.tick_input();
+    assert!(h.app.quit);
+    assert!(h.app.input.esc_press.is_none());
+    // 松开不再当作短按处理
+    h.key("ESC_UP");
+    assert!(h.app.quit);
+
+    // 内页按住满 2 秒立即返回首页
+    let mut h = Harness::new();
+    h.app.nav.page = Page::Detail;
+    h.key("ESC_DOWN");
+    h.app.input.esc_press = Some(Instant::now() - Duration::from_millis(2100));
+    h.app.tick_input();
+    assert!(matches!(h.app.nav.pending, Some(NavCommand::ReturnHome)));
+    assert!(!h.app.quit);
+}
+
+#[test]
 fn clicking_player_danmaku_button_toggles_danmaku() {
     use slint::platform::{PointerEventButton, WindowEvent};
 

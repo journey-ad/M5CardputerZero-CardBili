@@ -44,21 +44,25 @@ impl App {
             InputEvent::Pointer => {
                 self.input.last_active = Instant::now();
             }
-            InputEvent::EscDown | InputEvent::EscUp => {
+            InputEvent::EscDown => {
+                self.input.esc_press = Some(Instant::now());
                 if self.nav.page == Page::Home
                     && self.nav.tab.is_video()
                     && self.active_overlay().is_none()
                 {
-                    if event == InputEvent::EscDown {
-                        let g_status = self.ui.global::<crate::Status>();
-                        self.input.esc_press = Some(Instant::now());
-                        g_status.set_bar(crate::i18n::tr("长按 2 秒退出").into());
-                        g_status.set_bar_sticky(true);
-                        self.status.bar_until = None;
-                    } else {
-                        self.input.esc_press = None;
+                    let g_status = self.ui.global::<crate::Status>();
+                    g_status.set_bar(crate::i18n::tr("长按 2 秒退出").into());
+                    g_status.set_bar_sticky(true);
+                    self.status.bar_until = None;
+                }
+            }
+            InputEvent::EscUp => {
+                // 松开按短按处理
+                if self.input.esc_press.take().is_some() {
+                    if self.nav.page == Page::Home && self.nav.tab.is_video() {
                         self.status.bar_until = Some(Instant::now() + Duration::from_millis(3000));
                     }
+                    self.handle_press(Key::Esc);
                 }
             }
             InputEvent::Release(raw_key) => self.handle_release(raw_key),
@@ -319,6 +323,15 @@ impl App {
 
     pub(in crate::app) fn tick_input(&mut self) {
         let now = Instant::now();
+        // Esc 按住满 2 秒触发
+        if self
+            .input
+            .esc_press
+            .is_some_and(|since| now.duration_since(since) >= Duration::from_millis(2000))
+        {
+            self.input.esc_press = None;
+            self.handle_esc_hold();
+        }
         if self
             .input
             .danmaku_hold

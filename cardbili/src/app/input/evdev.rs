@@ -83,7 +83,6 @@ pub(in crate::app) fn code_text(code: u16, shift: bool) -> Option<char> {
 pub(in crate::app) fn spawn_keys(path: String, tx: mpsc::Sender<InputEvent>) {
     thread::spawn(move || {
         let mut buf = [0u8; 24];
-        let mut esc_down: Option<std::time::Instant> = None;
         let mut shift = [false; 2];
         loop {
             let Ok(mut f) = File::open(&path) else {
@@ -106,29 +105,17 @@ pub(in crate::app) fn spawn_keys(path: String, tx: mpsc::Sender<InputEvent>) {
                     shift[usize::from(code == 54)] = value != 0;
                     continue;
                 }
-                // ESC 单独处理：短按返回，长按退出
+                // ESC 上报按下与松开
                 if code == 1 {
-                    if value == 1 {
-                        esc_down = Some(std::time::Instant::now());
-                        if tx.send(InputEvent::EscDown).is_err() {
-                            return;
-                        }
+                    let event = if value == 1 {
+                        InputEvent::EscDown
                     } else if value == 0 {
-                        let held = esc_down
-                            .take()
-                            .map(|t| t.elapsed().as_millis())
-                            .unwrap_or(0);
-                        if tx.send(InputEvent::EscUp).is_err() {
-                            return;
-                        }
-                        let event = if held >= 2000 {
-                            InputEvent::EscHold
-                        } else {
-                            InputEvent::Press(Key::Esc)
-                        };
-                        if tx.send(event).is_err() {
-                            return;
-                        }
+                        InputEvent::EscUp
+                    } else {
+                        continue;
+                    };
+                    if tx.send(event).is_err() {
+                        return;
                     }
                     continue;
                 }
