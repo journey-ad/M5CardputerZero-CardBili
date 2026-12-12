@@ -215,7 +215,7 @@ export component PlayPage inherits Rectangle {
     // 字幕层：位于画面底部、控制条上方
     if Player.subtitle-selected > 0 && Player.subtitle-text != "": Rectangle {
         x: (parent.width - self.width) / 2;
-        y: parent.height - self.height - (root.show-controls ? 30px : 8px);
+        y: parent.height - self.height - (root.show-controls ? 28px : 6px);
         width: min(parent.width * 0.95, subtitle-line.preferred-width + 12px);
         height: min(parent.height - 52px, subtitle-line.preferred-height + 6px);
         background: #000000cc; border-radius: 3px;
